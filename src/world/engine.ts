@@ -1350,29 +1350,6 @@ function validateBranchCausalRelationProposals(
   return issues;
 }
 
-function validateKnowledgeDeltaForContext(knowledge: KnowledgeDelta, context: WorldModelContext): void {
-  for (let index = 0; index < knowledge.operations.length; index += 1) {
-    const operation = knowledge.operations[index]!;
-    const actor = context.entities.get(operation.actorId);
-    if (!actor || actor.kind !== "character") throw new Error(`Initial knowledge actor ${operation.actorId} is not a character`);
-    if (operation.op === "learn") {
-      if (context.claims && !context.claims.has(operation.claimId)) throw new Error(`Initial knowledge references unknown claim ${operation.claimId}`);
-      if (operation.sourceActorId) {
-        const source = context.entities.get(operation.sourceActorId);
-        if (!isCommunicatingKnowledgeSource(source)) throw new Error(`Initial knowledge source ${operation.sourceActorId} is not a character or communication system`);
-      }
-    }
-    const semanticErrors = validateKnowledgeSemanticReferences(operation, {
-      claims: context.claims ?? new Map(),
-      propositions: context.propositions,
-      attributions: context.attributions,
-    }, `knowledge.operations.${index}`);
-    if (semanticErrors.length) {
-      throw new Error(semanticErrors.map((error) => `${error.code}: ${error.message}`).join("; "));
-    }
-  }
-}
-
 export function canonicalEventSatisfiedAtGenesis(
   event: CanonicalEvent,
   state: WorldState,

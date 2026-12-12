@@ -16,7 +16,6 @@ import {
   type RuntimeContextFindingProposal,
   type RuntimeContextNeed,
   type RuntimeContextResolver,
-  type RuntimeContextSupplement,
   type RuntimeNarrativeContext,
 } from "../world/runtime-context.js";
 import type { ActorScopedActionContext } from "../world/player-action.js";

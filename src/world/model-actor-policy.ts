@@ -595,31 +595,6 @@ function candidateHasMaterialEffect(candidate: ReturnType<typeof playerActionCan
     || (candidate.proposedKnowledge?.operations.length ?? 0) > 0 || Boolean(candidate.intent?.requestedTimeAdvance);
 }
 
-function decodeActionInvocation(
-  action: ActionInvocation,
-  boundary: ReturnType<typeof createPlayerActionModelBoundary>,
-): ActionInvocation {
-  if (action.lane === "schema-bound") return actionInvocationSchema.parse({
-    ...structuredClone(action),
-    roleBindings: action.roleBindings.map((binding) => ({
-      ...binding,
-      entityIds: binding.entityIds.map(boundary.decodeEntityId),
-    })),
-  });
-  const mapAddress = <T extends { entityId: string }>(address: T): T => ({
-    ...structuredClone(address),
-    entityId: boundary.decodeEntityId(address.entityId),
-  });
-  return actionInvocationSchema.parse({
-    ...structuredClone(action),
-    footprint: {
-      reads: action.footprint.reads.map(mapAddress),
-      writes: action.footprint.writes.map(mapAddress),
-      resources: action.footprint.resources.map(mapAddress),
-    },
-  });
-}
-
 function actionEntityIds(action: ActionInvocation): string[] {
   return action.lane === "schema-bound"
     ? action.roleBindings.flatMap((binding) => binding.entityIds)

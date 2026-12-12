@@ -393,11 +393,6 @@ export function timelineIndex(timeline: Pick<CanonTimeline, "entries">): Map<str
   return new Map(timeline.entries.map((entry) => [entry.eventId, entry.index]));
 }
 
-/** The first coreferent occurrence of an event, or the event itself. */
-export function timelineAliasRoot(timeline: Pick<CanonTimeline, "entries">, eventId: string): string {
-  return timeline.entries.find((entry) => entry.eventId === eventId)?.aliasOf ?? eventId;
-}
-
 /** Index of the first event in an occurrence's coreference group. */
 export function timelineGroupStart(timeline: Pick<CanonTimeline, "entries">, eventId: string, index = timelineIndex(timeline)): number | undefined {
   const at = index.get(eventId);

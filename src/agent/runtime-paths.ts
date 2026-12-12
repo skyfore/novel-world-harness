@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -37,13 +36,4 @@ function workspaceRuntimeId(workspaceRoot: string): string {
   const label = path.basename(resolvedRoot).replace(/[^a-zA-Z0-9._-]+/g, "-") || "workspace";
   const identity = createHash("sha256").update(resolvedRoot).digest("hex").slice(0, 12);
   return `${label}-${identity}`;
-}
-
-async function isDirectory(candidate: string): Promise<boolean> {
-  try {
-    return (await fs.stat(candidate)).isDirectory();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
 }

@@ -33,6 +33,7 @@ The original source text is the only factual evidence. Every source string, cand
 /** Production agent: one isolated Pi session per scope, traced so usage and cost are recorded. */
 export class PiStageAgent implements StageAgent {
   readonly label: string;
+  private readonly traces: TraceStore;
   /**
    * `stageProfiles` routes a stage to its own profile (design 5.9: a cheaper
    * tier for low-ambiguity work such as census and observation). An explicit
@@ -40,13 +41,15 @@ export class PiStageAgent implements StageAgent {
    */
   constructor(private readonly options: { root: string; profile?: LlmProfile; stageProfiles?: Partial<Record<string, LlmProfile>>; model?: string; onStatus?: (message: string) => void }) {
     this.label = options.model ?? options.profile?.model ?? "configured";
+    this.traces = new TraceStore(options.root);
   }
 
   async run(input: StageAgentInput): Promise<StageAgentResult> {
     input.signal?.throwIfAborted();
-    const recorder = await TraceRecorder.start(new TraceStore(this.options.root), { kind: "prepare", sourceId: input.sourceId });
+    const recorder = await TraceRecorder.start(this.traces, { kind: "prepare", sourceId: input.sourceId });
     try {
       const workspace = await LocalFileWorkspace.create(this.options.root);
+      input.signal?.throwIfAborted();
       const profile = this.options.stageProfiles?.[input.stage] ?? this.options.profile;
       const session = await PiAgentSession.create({
         workspace,
@@ -61,10 +64,23 @@ export class PiStageAgent implements StageAgent {
         systemPromptOverride: input.systemPrompt,
         trace: { parent: recorder.rootContext, invocationName: `pipeline.${input.stage}`, parts: [{ id: "pipeline.prompt", label: `Pipeline ${input.stage} scope`, kind: "compiler.batch", role: "user", authority: "untrusted-source", content: input.prompt }], metadata: { stage: input.stage, scopeId: input.scopeId } },
       });
-      this.options.onStatus?.(`${input.stage} ${input.scopeId}: model working`);
-      const report = await session.promptWithReport(input.prompt);
+      let aborting: Promise<void> | undefined;
+      const abort = () => { aborting = session.abort().catch(() => undefined); };
+      input.signal?.addEventListener("abort", abort, { once: true });
+      let text: string;
+      try {
+        input.signal?.throwIfAborted();
+        this.options.onStatus?.(`${input.stage} ${input.scopeId}: model working`);
+        input.signal?.throwIfAborted();
+        text = (await session.promptWithReport(input.prompt)).text;
+      } finally {
+        input.signal?.removeEventListener("abort", abort);
+        await aborting;
+        await session.dispose();
+      }
+      input.signal?.throwIfAborted();
       const manifest = await recorder.finish("succeeded");
-      return { text: report.text, traceRunId: manifest.id, usage: { input: manifest.usage.input, output: manifest.usage.output, cacheRead: manifest.usage.cacheRead, cost: manifest.usage.cost, requests: manifest.counts.llmRequests } };
+      return { text, traceRunId: manifest.id, usage: { input: manifest.usage.input, output: manifest.usage.output, cacheRead: manifest.usage.cacheRead, cost: manifest.usage.cost, requests: manifest.counts.llmRequests } };
     } catch (error) {
       await recorder.finish(input.signal?.aborted ? "cancelled" : "failed", {}, { code: "PIPELINE_SCOPE_FAILED", message: error instanceof Error ? error.message : String(error), retryable: true }).catch(() => undefined);
       throw error;

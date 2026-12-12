@@ -16,7 +16,6 @@ import {
   evidenceAssertionSchema,
 } from "../world/model.js";
 import { EvidenceAssertionStore } from "./evidence-assertions.js";
-import { findKnowledgeDeltas } from "../world/knowledge-semantics.js";
 import { assertEvidenceExclusiveToSource } from "../world/source-scope.js";
 import {
   SourceAnnotationStore,
@@ -32,65 +31,6 @@ export type AttributionTraceCatalog = {
   quotations: ReadonlyMap<string, Quotation>;
   resolutions: ReadonlyMap<string, IdentityResolution>;
 };
-
-export async function validateAttributionProposalTrace(
-  workspaceRoot: string,
-  sourceIdInput: string,
-  worldProposalIds: readonly string[],
-  annotationProposalIds: readonly string[],
-  resolutionProposalIds: readonly string[],
-): Promise<string[]> {
-  const sourceId = idSchema.parse(sourceIdInput);
-  const [catalog, attributions] = await Promise.all([
-    loadTraceCatalog(workspaceRoot, sourceId, annotationProposalIds, resolutionProposalIds),
-    loadAttributionCatalog(workspaceRoot, sourceId, worldProposalIds, true),
-  ]);
-  const issues: string[] = [];
-  for (const attribution of attributions.all.values()) {
-    issues.push(...attributionQuotationTraceIssues(attribution, sourceId, catalog));
-    if (attribution.expressionIds?.length) {
-      issues.push(...await expressionAttributionTraceIssues(workspaceRoot, sourceId, attribution, catalog, worldProposalIds));
-      continue;
-    }
-    const content = await loadPropositionContent(workspaceRoot, attribution.propositionId, worldProposalIds);
-    issues.push(...attributionContentTraceIssues(attribution, content.assertions, catalog.quotations, content.propositions));
-  }
-  return [...new Set(issues)].sort();
-}
-
-export async function validateKnowledgeAcquisitionProposalTrace(
-  workspaceRoot: string,
-  sourceIdInput: string,
-  worldProposalIds: readonly string[],
-  annotationProposalIds: readonly string[],
-  resolutionProposalIds: readonly string[],
-): Promise<string[]> {
-  const sourceId = idSchema.parse(sourceIdInput);
-  const [catalog, attributions] = await Promise.all([
-    loadTraceCatalog(workspaceRoot, sourceId, annotationProposalIds, resolutionProposalIds),
-    loadAttributionCatalog(workspaceRoot, sourceId, worldProposalIds, true),
-  ]);
-  const proposals = new ProposalStore(workspaceRoot);
-  const issues: string[] = [];
-  for (const proposalId of uniqueIds(worldProposalIds)) {
-    let envelope: Record<string, unknown>;
-    try {
-      envelope = await proposals.readEnvelope("pending", proposalId);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      continue;
-    }
-    for (const located of findKnowledgeDeltas(envelope.payload)) {
-      issues.push(...knowledgeAcquisitionTraceIssues(
-        located.delta,
-        located.path || "payload",
-        attributions.all,
-        catalog,
-      ).map((message) => `${proposalId}: ${message}`));
-    }
-  }
-  return [...new Set(issues)].sort();
-}
 
 export async function validateCommittedAttributionTrace(
   workspaceRoot: string,

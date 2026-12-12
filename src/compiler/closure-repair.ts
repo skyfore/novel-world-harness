@@ -1,6 +1,5 @@
 import { contentHash } from "../world/canonical.js";
-import type { PreparedNovelBundle } from "./prepared-cache.js";
-import { affectedClosureNodes, buildPreparedClosure, type ClosureGraph } from "./closure.js";
+import { affectedClosureNodes, type ClosureGraph } from "./closure.js";
 
 export function closureRepairDiagnostics(graph: ClosureGraph) {
   const stages = ["identity", "temporal-attribution", "effects-mechanisms", "entry", "certification"] as const;

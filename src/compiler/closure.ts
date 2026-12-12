@@ -267,12 +267,3 @@ export function affectedClosureNodes(graph: ClosureGraph, changed: readonly { ki
   while (pending.length) for (const consumer of consumers.get(pending.pop()!) ?? []) if (!affected.has(consumer)) { affected.add(consumer); pending.push(consumer); }
   return [...affected].sort();
 }
-
-export function staleClosureNodes(graph: ClosureGraph, current: ClosureGraph): string[] {
-  const revisions = new Map(current.nodes.map((node) => [key(node), node.revisionHash]));
-  const changed = graph.nodes.filter((node) => revisions.get(key(node)) !== node.revisionHash);
-  const known = new Set(graph.nodes.map(key));
-  // Consumers may acquire a new dependency in the current revision. Walk both
-  // graphs so additions as well as removals invalidate downstream artifacts.
-  return affectedClosureNodes({ ...current, nodes: [...graph.nodes, ...current.nodes] }, [...changed, ...current.nodes.filter((node) => !known.has(key(node)))]);
-}

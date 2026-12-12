@@ -64,6 +64,10 @@ function stateFileName(value: string): string {
   return `${value}.json`;
 }
 
+function sourceIdFromHash(contentSha256: string): string {
+  return contentSha256.slice(0, 20);
+}
+
 async function readJson<T>(filePath: string): Promise<T | null> {
   try {
     return JSON.parse(await fs.readFile(filePath, "utf8")) as T;
@@ -149,7 +153,7 @@ export class WorkspaceStore {
     return readJson<StoredProject>(path.join(this.stateDir, "project.json"));
   }
 
-  async registerSource(inputPath: string): Promise<SourceDocument> {
+  async registerSource(inputPath: string, beforeRegister?: (sourceId: string, absolutePath: string) => Promise<void>): Promise<SourceDocument> {
     const absolute = await fs.realpath(path.resolve(inputPath));
     const relative = path.relative(this.root, absolute);
     if (relative.startsWith("..") || path.isAbsolute(relative) || relative === ".novel-harness") {
@@ -161,6 +165,7 @@ export class WorkspaceStore {
     const stat = await fs.stat(absolute);
     if (!stat.isFile()) throw new Error(`Source is not a file: ${inputPath}`);
     const content = await fs.readFile(absolute);
+    if (beforeRegister) await beforeRegister(sourceIdFromHash(crypto.hash("sha256", content)), absolute);
     return this.registerSourceBytes(path.basename(absolute), content, relative.split(path.sep).join("/"));
   }
 
@@ -288,7 +293,7 @@ export class WorkspaceStore {
 
   private async registerSourceBytes(fallbackTitle: string, content: Uint8Array, sourcePath: string): Promise<SourceDocument> {
     const identity = await new SourceMaterialStore().put(content, fallbackTitle);
-    const id = identity.contentSha256.slice(0, 20);
+    const id = sourceIdFromHash(identity.contentSha256);
     const filePath = path.join(this.sourcesDir, stateFileName(id));
     const existing = await readJson<SourceDocument>(filePath);
     const titleInference = sourceTitleInferenceSchema.safeParse(existing?.titleInference);

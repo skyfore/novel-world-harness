@@ -1,6 +1,6 @@
 import type { EvidenceAssertion, EvidenceRef, Predicate, ValidationIssue, WorldRule } from "../world/model.js";
 import { CanonicalModelStore, ProposalStore } from "../world/canonical-model.js";
-import { PossibilityTemplateStore, possibilityTemplateSchema, type PossibilityTemplate } from "../world/possibility-model.js";
+import { PossibilityTemplateStore, possibilityTemplateSchema } from "../world/possibility-model.js";
 import { DEFAULT_STATE_FIELDS, StateSchemaRegistry } from "../world/state.js";
 import { EvidenceVerifier } from "./evidence.js";
 import { hasExecutablePossibilityEffect } from "./semantics.js";

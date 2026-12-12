@@ -1,6 +1,5 @@
 import { Type } from "typebox";
 import { z } from "zod";
-import { CanonicalModelStore } from "../../world/canonical-model.js";
 import { idSchema, type Entity, type EntityKind, type EvidenceRef } from "../../world/model.js";
 import type { EntityMention } from "../annotations.js";
 import { ENTITY_RESOLUTION_ONTOLOGY_VERSION, EntityResolutionStore, identityResolutionSchema, type IdentityResolution } from "../entity-resolution.js";

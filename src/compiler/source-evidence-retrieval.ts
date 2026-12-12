@@ -13,11 +13,6 @@ import {
 
 const MAX_SOURCE_SEGMENTS = 100_000;
 
-export const SOURCE_EVIDENCE_TOOL_NAMES = [
-  "find_source_evidence",
-  "read_source_evidence",
-] as const;
-
 function requireSourceId(getSourceId: () => string | undefined): string {
   const sourceId = getSourceId();
   if (!sourceId) throw new Error("Source evidence retrieval requires an active source-scoped compiler turn.");

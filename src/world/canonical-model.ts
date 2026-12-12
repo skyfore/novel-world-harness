@@ -1,5 +1,5 @@
 import { acquisitionSchema, type Acquisition } from "./acquisition.js";
-import { perceptionObservationSchema, validatePerceptionObservation, validatePerceptionObservationEvidence, type PerceptionObservation } from "./perception-observation.js";
+import { perceptionObservationSchema, type PerceptionObservation } from "./perception-observation.js";
 import { utteranceExpressionSchema, type UtteranceExpression } from "./utterance-expression.js";
 import { semanticEffectSchema, type SemanticEffect } from "./semantic-effect.js";
 import crypto from "node:crypto";

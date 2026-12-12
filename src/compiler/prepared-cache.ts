@@ -1,6 +1,6 @@
 import { entryArtifactEvidenceIssues } from "../world/entry-agency.js";
 import { validateIncapacityEvidence } from "../world/process-capacity.js";
-import { acquisitionSchema, validateAcquisitionEvidence, type Acquisition } from "../world/acquisition.js";
+import { acquisitionSchema, validateAcquisitionEvidence } from "../world/acquisition.js";
 import { validatePerceptionObservationTrace } from "./perception-observation-trace.js";
 import { perceptionObservationSchema, validatePerceptionObservationEvidence } from "../world/perception-observation.js";
 import { validateUtteranceExpressionTrace } from "./utterance-expression-trace.js";
@@ -9,7 +9,6 @@ import { validateGoalExpressionEvidence } from "../world/conditional-expression.
 import { validateAgencyProfileEvidence } from "../world/agency-profile.js";
 import { validateSourceLocalIdentityEvidence } from "../world/identity-consumption.js";
 import { semanticEffectSchema, validateSemanticEffectEvidence } from "../world/semantic-effect.js";
-import { compilerProposalLogicalIdentity, type CompilerProposalKind } from "./proposals.js";
 import { currentRuntimeHooks } from "../runtime/hooks.js";
 import { eventExecutionSchema, validateProcessRecoveryEvidence } from "../world/event-execution.js";
 import crypto from "node:crypto";
@@ -60,13 +59,12 @@ import {
 import { PossibilityTemplateStore, possibilityTemplateSchema } from "../world/possibility-model.js";
 import { BranchStore } from "../world/store.js";
 import { PIPELINE_VERSION as COMPILER_PIPELINE_VERSION } from "./pipeline/compile.js";
-import { SEGMENTER_VERSION, segmentSource } from "./segments.js";
+import { SEGMENTER_VERSION } from "./segments.js";
 import { CompilerValidator, type CanonicalProposalKind, type CompilerValidationCatalog } from "./validator.js";
 import { DEFAULT_STATE_FIELDS } from "../world/state.js";
 import { actionConstraintSchema } from "../world/action-constraint.js";
 import { normTemplateSchema } from "../world/norm-ontology.js";
 import { processTemplateSchema } from "../world/process-ontology.js";
-import { auditCompiler } from "./audit.js";
 import { assertEvidenceExclusiveToSource } from "../world/source-scope.js";
 import { ChapterSplitPlanStore, chapterSplitPlanSchema } from "./chapter-split.js";
 import {
@@ -84,7 +82,7 @@ import { SourceAnnotationStore, annotationAnchors, sourceAnnotationSchema } from
 import { EntityResolutionStore, identityResolutionSchema } from "./entity-resolution.js";
 import { EventResolutionStore, eventResolutionSchema } from "./event-resolution.js";
 import { SourceStructureStore, sourceStructureManifestSchema } from "./structure.js";
-import { SourceAccountingStore, projectSourceAccountingCurrentCoverage, sourceAccountingManifestSchema } from "./source-accounting.js";
+import { SourceAccountingStore, sourceAccountingManifestSchema } from "./source-accounting.js";
 import { sceneOccurrenceSchema } from "../world/scene-occurrence.js";
 import { eventFrameSchema } from "../world/event-frame.js";
 import { actionSchemaSchema } from "../world/action-ontology.js";

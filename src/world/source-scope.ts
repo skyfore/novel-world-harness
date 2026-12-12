@@ -39,12 +39,6 @@ export function contextContainsGroundedArtifacts(context: WorldModelContext): bo
   return contextEvidenceSourceIds(context).length > 0;
 }
 
-/** Infer a scope only when evidence has one unambiguous owning source. */
-export function exclusiveEvidenceSourceId(evidence: readonly EvidenceRef[]): string | undefined {
-  const sourceIds = evidenceSourceIds(evidence);
-  return sourceIds.length === 1 ? sourceIds[0] : undefined;
-}
-
 /** Boolean source ownership check for runtime visibility filters. */
 export function evidenceBelongsExclusivelyToSource(
   evidence: readonly EvidenceRef[],

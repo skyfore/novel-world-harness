@@ -7,7 +7,7 @@ import { actorOutcomeShape, copyActorOutcome, hasActorOutcome, mapActorOutcome, 
 import { z } from "zod";
 import { commitKnowledgeAwareAction, validateActionKnowledge, type KnowledgeAwareAction } from "./action-gate.js";
 import { contentHash } from "./canonical.js";
-import { validateEventProposal, type WorldEngine, type WorldModelContext } from "./engine.js";
+import { type WorldEngine, type WorldModelContext } from "./engine.js";
 import { actorKnowledgeBelongsToSource, isActionableKnowledge, KnowledgeProjector } from "./knowledge.js";
 import {
   actionInvocationSchema,

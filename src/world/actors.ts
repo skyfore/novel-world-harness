@@ -19,7 +19,6 @@ import {
   storyTimeSchema,
   stateDeltaSchema,
   timeAdvanceSchema,
-  type EventProposal,
   type Entity,
   type NarrativeProgress,
   type StoryTime,

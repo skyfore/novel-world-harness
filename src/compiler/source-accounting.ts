@@ -174,10 +174,6 @@ export function projectSourceAccountingProposalDecisions(
   return [...projected.values()].sort((left, right) => left.unitId.localeCompare(right.unitId));
 }
 
-export function sourceAccountingProposalIdentityHash(proposalInput: SourceAccountingProposal): string {
-  return contentHash(proposalIdentity(sourceAccountingProposalSchema.parse(proposalInput)));
-}
-
 /** Only the validated, hash-linked successor may discharge a blocking review. */
 export function sourceAccountingRefinedUnitIds(proposals: readonly ActiveSourceAccountingProposal[]): Set<string> {
   const byId = new Map(proposals.map(item => [item.proposal.id, item.proposal]));

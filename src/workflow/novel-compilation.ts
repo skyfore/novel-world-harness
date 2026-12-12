@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { worldStorageRoot } from "../world/paths.js";
-import { compilationStopSchema, compilationStopFromError } from "../compiler/compilation-stop.js";
 
 /**
  * Slim compile chain (iteration 02, design 5.1). `admit` publishes a
@@ -19,13 +18,37 @@ export const FULL_COMPILATION_PHASES = NOVEL_COMPILATION_PHASES.filter((phase) =
 export const PIPELINE_PHASES = ["census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const safeId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+const selectionsSchema = z.object({
+  configPath: z.string().min(1), model: z.string().min(1), branchId: safeId, cacheRoot: z.string().min(1),
+  evaluationPlanFile: z.string().min(1), evaluationPlanHash: digest,
+  throughChapter: z.number().int().positive(), throughByte: z.number().int().positive(), concurrency: z.number().int().positive(),
+}).partial();
+export type NovelCompilationSelections = z.infer<typeof selectionsSchema>;
+
+export function resolveCompilationSelections(saved: NovelCompilationSelections | undefined, input: NovelCompilationSelections & { root: string }): NovelCompilationSelections {
+  const explicit = selectionsSchema.parse(input);
+  if (explicit.throughByte !== undefined && explicit.throughChapter !== undefined) throw new Error("Choose only one of --through-chapter and --through-byte.");
+  if (explicit.evaluationPlanFile && explicit.evaluationPlanHash) throw new Error("Choose only one of --evaluation-plan and --plan-hash.");
+  if (explicit.configPath) explicit.configPath = path.resolve(explicit.configPath);
+  if (explicit.cacheRoot) explicit.cacheRoot = path.resolve(explicit.cacheRoot);
+  if (explicit.evaluationPlanFile) explicit.evaluationPlanFile = path.resolve(input.root, explicit.evaluationPlanFile);
+  const retained = { ...saved };
+  if (explicit.throughByte !== undefined) delete retained.throughChapter;
+  if (explicit.throughChapter !== undefined) delete retained.throughByte;
+  if (explicit.evaluationPlanHash) delete retained.evaluationPlanFile;
+  if (explicit.evaluationPlanFile) delete retained.evaluationPlanHash;
+  return { ...retained, ...Object.fromEntries(Object.entries(explicit).filter(([, value]) => value !== undefined)) };
+}
+
 const receiptSchema = z.object({
   phase: z.enum(NOVEL_COMPILATION_PHASES), startedAt: z.string(), finishedAt: z.string().optional(),
   status: z.enum(["running", "completed", "blocked"]), error: z.string().optional(),
-  recovery: compilationStopSchema.optional(),
-}).strict();
+  // Earlier version 2 writers attached supervisor diagnostics to blocked receipts.
+  recovery: z.unknown().optional(),
+}).strict().transform(({ recovery: _recovery, ...receipt }) => receipt);
 const runSchema = z.object({
   version: z.literal(2), id: safeId, sourceId: safeId, sourceSha256: digest,
+  selections: selectionsSchema.strict().optional(),
   /** Prefix compile: the byte limit this run compiles through. */
   limit: z.number().int().positive().optional(),
   subjectHash: digest.optional(), planHash: digest.optional(), bundleHash: digest.optional(),
@@ -100,10 +123,9 @@ export async function runNovelCompilation(input: {
     } catch (error) {
       receipt.status = "blocked";
       receipt.error = error instanceof Error ? error.message : String(error);
-      const recovery = compilationStopFromError(error);
-      if (recovery) receipt.recovery = recovery;
       receipt.finishedAt = new Date().toISOString();
       await input.save(run);
+      input.signal?.throwIfAborted();
       throw new Error(`NOVEL_COMPILATION_BLOCKED [${phase}]: ${receipt.error}\n`
         + `Progress retained. Inspect nwh compile-novel status --source ${run.sourceId} and compile-novel completeness; `
         + `held scopes need host review (or the gap loop) before phase ${phase} can pass; then resume nwh compile-novel --source ${run.sourceId}.`, { cause: error });

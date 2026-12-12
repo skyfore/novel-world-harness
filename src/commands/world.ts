@@ -8,7 +8,6 @@ import {
   eventProposalBaseSchema,
   eventProposalSchema,
   predicateSchema,
-  stateDeltaSchema,
   validateCanonicalAdaptationProposalEnvelope,
   type CommitId,
 } from "../world/model.js";

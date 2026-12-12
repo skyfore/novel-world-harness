@@ -9,8 +9,6 @@ export const BODILY_STATE_FIELDS: StateFieldSpec[] = [
   { key: "character.wakefulness", appliesTo: ["character"], valueType: "string", cardinality: "one", visibility: "self", worldAssumption: "open", entryContext: "bodily", allowedValues: ["awake", "asleep", "unconscious"] },
 ];
 
-export const BODILY_STATE_INPUT_GUIDANCE = `Qualitative bodily fields and exact allowed values: ${BODILY_STATE_FIELDS.map(field => `${field.key}=[${field.allowedValues!.join(",")}]`).join("; ")}. Each set needs explicit or strong-inference supports evidence_selector at its exact operation JSON Pointer. Missing values stay unknown; never infer identity, location, numeric health or action capacity from these states.`;
-
 /** A new qualitative state must have exact source support in compiler data.
  * Runtime actions keep their existing mechanism/commit provenance boundary. */
 export function bodilyStateEvidenceIssues(payload: unknown, assertions: readonly EvidenceAssertion[]): ValidationIssue[] {

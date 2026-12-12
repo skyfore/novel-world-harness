@@ -2,7 +2,7 @@ import path from "node:path";
 import { SegmentStore, segmentSource } from "../compiler/segments.js";
 import { loadOptionalConfig } from "../config/load.js";
 import type { HarnessConfig } from "../config/schema.js";
-import { WorkspaceStore } from "../storage/workspace-store.js";
+import { WorkspaceStore, type StoredProject } from "../storage/workspace-store.js";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
 import { assertSourceIsNotProjectInstruction } from "../workspace/instruction-trust.js";
 import { ensureSourceStructure } from "../compiler/structure.js";
@@ -10,12 +10,15 @@ import { ensureSourceStructure } from "../compiler/structure.js";
 export async function ingestWorkspaceSource(
   root: string,
   filePath: string,
-  project?: HarnessConfig["project"],
+  project?: HarnessConfig["project"] | ((sourceId: string) => Promise<HarnessConfig["project"] | undefined>),
 ) {
-  await assertSourceIsNotProjectInstruction(root, filePath, project?.instructions);
   const store = await WorkspaceStore.create(root);
-  const storedProject = await store.ensureProject(project);
-  const document = await store.registerSource(filePath);
+  let storedProject!: StoredProject;
+  const document = await store.registerSource(filePath, async (sourceId, absolutePath) => {
+    const selectedProject = typeof project === "function" ? await project(sourceId) : project;
+    await assertSourceIsNotProjectInstruction(root, absolutePath, selectedProject?.instructions);
+    storedProject = await store.ensureProject(selectedProject);
+  });
   const manifest = await segmentSource(store.root, document);
   await new SegmentStore(store.root).write(manifest);
   const structure = await ensureSourceStructure(store.root, document);

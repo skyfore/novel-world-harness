@@ -90,6 +90,7 @@ const overlapping = (left: PipelineRange, right: PipelineRange) => left.startByt
  * scope runs alone. Host work is serialised by `withHostLock`.
  */
 export async function runStage(definition: StageDefinition, ctx: StageContext, options: { scopeIds?: readonly string[]; maxAttempts?: number; concurrency?: number } = {}): Promise<StageRunSummary> {
+  ctx.signal?.throwIfAborted();
   const summary: StageRunSummary = { stage: definition.stage, completed: [], held: [], skipped: [], usage: emptyUsage() };
   const stageCtx: StageContext = ctx.stageGeneratedBy?.[definition.stage] ? { ...ctx, generatedBy: ctx.stageGeneratedBy[definition.stage]! } : ctx;
   const plan = await definition.plan(stageCtx, await loadPipelineView(ctx.root, ctx.sourceId));
@@ -99,8 +100,7 @@ export async function runStage(definition: StageDefinition, ctx: StageContext, o
   const pending = [...selected];
   const active = new Map<string, { range: PipelineRange; done: Promise<void> }>();
   let failure: unknown;
-  while ((pending.length || active.size) && failure === undefined) {
-    ctx.signal?.throwIfAborted();
+  while ((pending.length || active.size) && failure === undefined && !ctx.signal?.aborted) {
     const index = active.size < concurrency ? pending.findIndex((scope) => ![...active.values()].some((running) => overlapping(running.range, scope.range))) : -1;
     if (index >= 0) {
       const scope = pending.splice(index, 1)[0]!;
@@ -111,6 +111,7 @@ export async function runStage(definition: StageDefinition, ctx: StageContext, o
     await Promise.race([...active.values()].map((running) => running.done));
   }
   await Promise.all([...active.values()].map((running) => running.done));
+  ctx.signal?.throwIfAborted();
   if (failure !== undefined) throw failure;
   return summary;
 }
@@ -120,6 +121,7 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
   const previous = await ctx.store.receipt(scope.id);
   if (previous?.status === "held") { summary.held.push(scope.id); return; }
   let gate = await withHostLock(async () => {
+    ctx.signal?.throwIfAborted();
     await definition.prepare?.(ctx, scope);
     return definition.gate(ctx, await loadPipelineView(ctx.root, ctx.sourceId), scope);
   });
@@ -130,16 +132,19 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
   }
   let receipt = receiptBase(scope, definition.stage, previous?.status === "completed" ? { ...previous, attempts: 0 } : previous);
   while (!gate.passed && receipt.attempts < maxAttempts) {
-    receipt = { ...receipt, status: "running", attempts: receipt.attempts + 1 };
-    const started = receipt;
+    ctx.signal?.throwIfAborted();
+    const attempt = receipt.attempts + 1;
+    const started = { ...receipt, status: "running" as const };
+    // Only a settled gate consumes an attempt. An interrupted scope can still retry.
     await withHostLock(() => ctx.store.writeReceipt(started));
-    ctx.report(`${definition.stage} ${scope.id} (${scope.title}): attempt ${receipt.attempts}/${maxAttempts}`);
+    ctx.report(`${definition.stage} ${scope.id} (${scope.title}): attempt ${attempt}/${maxAttempts}`);
     const session: ScopeSession = { finished: false, calls: 0 };
     const view = await loadPipelineView(ctx.root, ctx.sourceId);
     const tools = [...definition.tools(ctx, scope, session), finishTool(definition, ctx, scope, session)];
     try {
+      ctx.signal?.throwIfAborted();
       const result = await ctx.agent.run({ sourceId: ctx.sourceId, stage: definition.stage, scopeId: scope.id, systemPrompt: PIPELINE_SYSTEM_PROMPT,
-        prompt: definition.prompt(ctx, view, scope, receipt.attempts > 1 ? gate : undefined), tools, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+        prompt: definition.prompt(ctx, view, scope, attempt > 1 ? gate : undefined), tools, ...(ctx.signal ? { signal: ctx.signal } : {}) });
       receipt.usage = addUsage(receipt.usage, result.usage);
       summary.usage = addUsage(summary.usage, result.usage);
       if (result.traceRunId) receipt.traceRunIds = [...receipt.traceRunIds, result.traceRunId];
@@ -149,11 +154,12 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
       receipt.error = error instanceof Error ? error.message.slice(0, 4_000) : String(error);
     }
     gate = await withHostLock(async () => {
+      ctx.signal?.throwIfAborted();
       const issues = definition.commit ? await definition.commit(ctx, scope) : [];
       const checked = await definition.gate(ctx, await loadPipelineView(ctx.root, ctx.sourceId), scope);
       return issues.length ? gateOf([...checked.checks, { id: "commit", passed: false, detail: issues.slice(0, 20).join("; ") }]) : checked;
     });
-    receipt = { ...receipt, gate };
+    receipt = { ...receipt, status: "running", attempts: attempt, gate };
     const attempted = receipt;
     await withHostLock(() => ctx.store.writeReceipt(attempted));
   }

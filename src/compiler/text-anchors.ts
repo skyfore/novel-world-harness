@@ -69,16 +69,6 @@ export async function resolveTextAnchor(
   return resolveParsedTextSelectorAnchor(workspaceRoot, segment, selector);
 }
 
-/** Resolve a plain model selector for source observations such as mentions. */
-export async function resolveTextSelectorAnchor(
-  workspaceRoot: string,
-  segment: SourceSegment,
-  selectorInput: unknown,
-): Promise<TextAnchor> {
-  const selector = modelTextSelectorSchema.parse(selectorInput);
-  return resolveParsedTextSelectorAnchor(workspaceRoot, segment, selector);
-}
-
 async function resolveParsedTextSelectorAnchor(
   workspaceRoot: string,
   segment: SourceSegment,

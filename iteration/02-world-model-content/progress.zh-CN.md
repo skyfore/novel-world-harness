@@ -1,5 +1,46 @@
 # 迭代 02 进度
 
+## 外层工程循环退役与过期代码清理（2026-11-20，已完成）
+
+用户指示“删除过期的代码，全新的开始”，设计 7.3 的待确认项就此定为退役。不调用模型，不写龙族工作区，没有清除任何数据。
+
+**外层工程循环**
+
+| 项 | 处理 |
+|---|---|
+| `src/runtime/compile-loop/*`（7 个文件）、`src/commands/compile-novel-loop.ts`、`src/runtime/codex-compile-loop.ts` | 删除 |
+| `nwh compile-novel` | 直接运行管线，不再经过监督器；`--no-loop`、`--engineer-model`、`--loop-history`、`--loop-resume`、`--loop-new-run`、`--loop-host-patch`、`--loop-resolution` 删除 |
+| `compile-novel status` | 不再输出 `supervision`；工作区里遗留的循环状态（龙族为 2026-10-17 的 `BREAK`）不再被读取，由 `purge-legacy` 的 `compile-loops` 项清除 |
+| Web 准备服务 | 直接调用 `compileNovelCommand`；去掉“监督器处于 BREAK 时拒绝”的检查 |
+| `src/compiler/compilation-stop.ts` | 删除：它只为循环的“领域停止”分支存在，新主干里没有任何代码抛出 `CompilationBlockedError`；阶段回执去掉 `recovery` 字段 |
+| `tools/compiler-wakeup/` 及其原生测试、`test:wakeup` 脚本 | 删除（循环时代向 Codex 会话投递唤醒的工具） |
+
+**随之失效的代码**
+
+判定标准是引用关系，不是名字：导出的函数、类、常量在 `src`、`apps`、`test`、`e2e` 里没有任何引用（含自身文件）才删除，反复执行直到不再出现新的；再用 `tsc --noUnusedLocals` 清掉因此变成未使用的顶层声明和导入，同样执行到 0。
+
+- 无引用的导出 47 个，主要是旧批次管线和旧身份、事件消解阶段的残留：`batch-plan`、`batch-outcome`、`limits` 里的批次规划与失败分类，候选生成与提案轨迹校验（`generate*ResolutionCandidates`、`validate*ProposalTrace`、`validate*ResolutionClosure`），`rejectPendingCompiler*Proposals`，`novelAdmitCommand`，`lossless-json-context` 的三段提示词，`executeNwhHostTool` 等。
+- 其中 11 个只被 `src/api.ts` 再导出（包是 `private`，测试也不经过它），先从 `api.ts` 去掉再删除。
+- 因此变成未使用的顶层函数与导入 77 处；TUI 扩展里再也不会被获取的编译锁及其释放逻辑一并删除。
+- `src/compiler/entry-presence.ts`（设计 7.1 保留清单里的一项）删除：它只剩 `api.ts` 一处再导出，没有调用方也没有测试。`src/compiler/initial-world-preflight.ts` 删空后删除。
+- 配置：`package.json` 去掉目标文件已不存在的 `demo:compilation-completion`；`tsconfig.pi-tests.json` 去掉 24 个已不存在的条目。
+
+**没有动的**
+
+- `src/world` 运行时内核里只被 `api.ts` 再导出的条目（如 `event-relations`、`norm-ontology` 的若干函数）：属于运行时契约，不在本迭代范围。
+- 只被测试使用的导出（如 `certifyPreparedNovel`、`runPipeline`、`ScriptedStageAgent`）：测试基础设施仍依赖它们。
+- 无引用的导出类型（约 80 个，多为 `z.infer` 类型别名）。
+- 依赖 `ws`：删除唤醒工具后已无引用，但移除它要改锁文件，留待下次依赖更新。
+- `nwh maintenance purge-legacy` 及其代码：清除旧数据时仍需要。旧数据本身没有清除。
+
+**规模**：73 个文件，删除 3,411 行；`src` 320 → 308 个文件、87,000 → 84,543 行；删除 20 个文件（`src` 12、`test` 6、`tools` 2）。
+
+**验证**：`pnpm check` 通过；`pnpm test` 189 个文件、1,020 个用例全部通过（减少的 5 个文件、65 个用例都属于循环）；`pnpm check:pi-tests` 通过；`pnpm test:semantic-contracts` 44 个通过。
+
+**对 M5 的影响**：进度文档里的切片命令现在可以直接执行。此前它会先进入监督器，并被龙族工作区遗留的 `BREAK` 状态拦下。整条链仍然没有预算上限，被搁置的范围也不会让后续阶段停下，所以首次真实模型运行建议用阶段子命令逐段执行（`compile-novel source`、`census`、`observation` …），每段结束看 `status` 与完整度报告。
+
+**切片首轮提示词体量**（不调用模型，在临时目录预演）：普查 3 个范围共 19 KB；观察 9 个窗口共 183 KB，单窗口最大 29 KB，9 个工具，工具定义 7.4 KB。单窗口最多 111 条引语候选，另有上百条人名候选（把普查候选全算作人名的上界），栅栏要求逐条审过。
+
 ## M2–M4 补全（2026-11-20，已完成）
 
 2026-11-19 对照设计逐项核查时发现 M3/M4 有几处没做到，其中三处会让 M5 切片无法验收。本节按核查清单逐项补齐，仍不调用模型、不写龙族工作区。
@@ -59,7 +100,7 @@
 
 **本机清除预览**（未执行）：8.04 GiB，11 项：龙族工作区 `world/v3`（455 MiB）、`compile-loops`（1.70 GiB）、观测数据 1,158 次运行及其 blob（5.88 GiB）、`prepared-novels/v1–v3`（18 MiB）、5 个遗留临时工作区（共 18 KiB）。
 
-**保留**：外层工程循环 `compile-novel-loop` 只对接到新的阶段名（设计 7.3 仍待你确认是否退役）。
+**保留**：外层工程循环 `compile-novel-loop` 只对接到新的阶段名（设计 7.3 仍待你确认是否退役）。2026-11-20 已退役，见本文开头。
 
 **验证**：`pnpm check` 通过；`pnpm test` 192 个文件、1,064 个用例全部通过。
 
@@ -114,7 +155,7 @@
 
 ## 下一步
 
-M2–M4 不调用模型、不写龙族工作区，已全部完成。剩余三件事都需要你逐次确认：
+M2–M4 不调用模型、不写龙族工作区，已全部完成。剩余事项都需要你逐次确认（第 3 项已于 2026-11-20 定为退役并完成）：
 
 **切片预演**（不调用模型，在临时工作区里规划，未写龙族工作区）：上限字节 117,806，3 个章节单元（书名页、序幕、第一幕）；普查候选 113 个（必须分类 99 个），3 个普查范围；观察窗口 9 个（每个 ≤16 KiB）；直接引语 516 段。身份、场景、世界的范围数取决于前面的结果；成本按范围实测记录。
 

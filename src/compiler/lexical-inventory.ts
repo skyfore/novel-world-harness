@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 
 /**
  * Host-deterministic lexical inventory (iteration 02, M1).
@@ -448,10 +447,6 @@ export function scanTimeExpressions(source: Uint8Array): TimeExpression[] {
   const text = Buffer.from(source.buffer, source.byteOffset, source.byteLength).toString("utf8");
   const offsets = byteOffsets(text);
   return scanCharTimes(text).map((item) => ({ startByte: offsets[item.start]!, endByte: offsets[item.end]!, kind: item.kind, surface: item.surface }));
-}
-
-export function sha256Hex(bytes: Uint8Array): string {
-  return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
 export type SourceInventorySummary = {

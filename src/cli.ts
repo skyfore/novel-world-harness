@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import path from "node:path";
-import fs from "node:fs/promises";
 import { HookCommand as Command } from "./runtime/hook-command.js";
 import type { TuiMode } from "@earendil-works/pi-coding-agent";
 import { resolveConfigPath } from "./config/load.js";
@@ -19,7 +18,6 @@ import { novelCompletenessCommand } from "./commands/novel-completeness.js";
 import { novelReferenceCompareCommand, novelReferenceExportCommand, novelReferenceVerifyCommand } from "./commands/novel-reference.js";
 import { novelGoldDraftCommand, novelGoldScoreCommand } from "./commands/novel-gold.js";
 import { novelProbeCommand } from "./commands/novel-probe.js";
-import { compileNovelWithLoop } from "./commands/compile-novel-loop.js";
 import { NOVEL_COMPILATION_PHASES, type NovelCompilationPhase } from "./workflow/novel-compilation.js";
 import { WorkspaceOperationLock } from "./util/workspace-lock.js";
 import { withCompilerSignals, CompilerInterruptedError } from "./util/compiler-signals.js";
@@ -96,25 +94,17 @@ const novelOptions = (command: Command) => command
   .option("--concurrency <n>", "pipeline scopes with non-overlapping source ranges that may run side by side (default 1; host writes stay serialised)", parsePositive)
   .option("--evaluation-plan <path>", "independent evaluation input JSON; otherwise generate/reuse a source-reviewed plan")
   .option("--plan-hash <hash>", "exact previously frozen independent evaluation plan");
-novelOptions(compileNovel)
-  .option("--no-loop", "run one compiler invocation without the engineering supervisor")
-  .option("--engineer-model <model>", "Codex model for repair and independent review (default: gpt-5.6-sol)")
-  .option("--loop-history <path>", "adopt a settled legacy supervisor record without resetting its counters")
-  .option("--loop-resume <hash>", "resume a resolved host stop using the exact supervision.stateHash; counters remain charged")
-  .option("--loop-new-run <hash>", "start one new generation from an exact completed supervision.stateHash")
-  .option("--loop-host-patch <hash>", "independently verify an exact host source repair without renewing exhausted engineering rounds")
-  .option("--loop-resolution <text>", "concrete host review authorizing migration of the legacy supervisor");
+novelOptions(compileNovel);
 const runCompileNovel = async (command: Command, novel?: string, phase?: NovelCompilationPhase | "status" | "plan") => {
   // Commander optsWithGlobals lets the root's default cwd overwrite --root
   // on a subcommand. Explicit options nearer the selected action win here.
   const options = { ...program.opts(), ...compileNovel.opts(), ...command.opts() };
-  await withCompilerSignals(signal => compileNovelWithLoop({
+  await withCompilerSignals(signal => compileNovelCommand({
     root: rootFor(options), configPath: options.config ? path.resolve(options.config) : undefined,
     novelPath: novel, sourceId: options.source, branchId: options.branch, model: options.model, phase,
     ...(options.throughChapter ? { throughChapter: options.throughChapter } : {}), ...(options.throughByte ? { throughByte: options.throughByte } : {}),
     ...(options.concurrency ? { concurrency: options.concurrency } : {}),
-    evaluationPlanFile: options.evaluationPlan, evaluationPlanHash: options.planHash, signal, loop: options.loop,
-    engineerModel: options.engineerModel, loopHistory: options.loopHistory, loopResolution: options.loopResolution, loopResume: options.loopResume, loopHostPatch: options.loopHostPatch, loopNewRun: options.loopNewRun,
+    evaluationPlanFile: options.evaluationPlan, evaluationPlanHash: options.planHash, signal,
   }));
 };
 compileNovel.action(async (novel, _options, command) => runCompileNovel(command, novel));

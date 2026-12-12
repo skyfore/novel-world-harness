@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { PreparationApplicationService } from "../src/application/preparation-service.js";
 import { PlayApplicationService } from "../src/application/play-service.js";
 import type { PlayerOpeningNarrator } from "../src/agent/pi-player-opening.js";
-import type { SupervisedCompileOptions } from "../src/commands/compile-novel-loop.js";
+import type { CompileNovelOptions } from "../src/commands/compile-novel.js";
 import { PipelineStore } from "../src/compiler/pipeline/store.js";
 import { EvidenceAssertionStore } from "../src/compiler/evidence-assertions.js";
 import { CompilerProposalService } from "../src/compiler/proposals.js";
@@ -502,7 +502,7 @@ function traceMetric(page: Page, label: string) {
   return page.locator(".trace-metric-grid > article").filter({ hasText: label });
 }
 
-async function seedBrowserCompilation(options: SupervisedCompileOptions): Promise<void> {
+async function seedBrowserCompilation(options: CompileNovelOptions): Promise<void> {
   options.signal?.throwIfAborted();
   if (!options.sourceId) throw new Error("The browser compiler fixture requires an exact source ID.");
   const workspace = await WorkspaceStore.create(options.root);

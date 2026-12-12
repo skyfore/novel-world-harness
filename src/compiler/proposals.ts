@@ -78,18 +78,13 @@ import { assertEvidenceExclusiveToSource, assertSingleEvidenceSource, evidenceSo
 import { hasExecutablePossibilityEffect, isMetaKnowledgePredicate } from "./semantics.js";
 import { EvidenceVerifier, validateEntityNameEvidence } from "./evidence.js";
 import { isRegisteredDomainModule } from "./pipeline/domain-modules.js";
-import { WorkspaceStore } from "../storage/workspace-store.js";
 import {
   evidenceAssertionSourceIds,
   validateEvidenceAssertionTargets,
 } from "./evidence-assertions.js";
-import { SourceAnnotationStore } from "./annotations.js";
-import { SourceAccountingStore } from "./source-accounting.js";
-import { EntityResolutionStore } from "./entity-resolution.js";
-import { EventResolutionStore } from "./event-resolution.js";
 import { findKnowledgeDeltas, validateKnowledgeSemanticReferences } from "../world/knowledge-semantics.js";
 import { sceneOccurrenceSchema, type SceneOccurrence } from "../world/scene-occurrence.js";
-import { eventFrameSchema, type EventFrame } from "../world/event-frame.js";
+import { eventFrameSchema } from "../world/event-frame.js";
 import { actionSchemaSchema, type ActionSchema } from "../world/action-ontology.js";
 import {
   actionConstraintSchema,
@@ -373,100 +368,6 @@ export class CompilerProposalService {
   async withdraw(proposalId: string, reason = "Withdrawn by the compiler operator or model."): Promise<void> {
     await this.store.reject(proposalId, [{ code: "WITHDRAWN_COMPILER_PROPOSAL", message: reason }]);
   }
-}
-
-export async function rejectPendingCompilerBatchProposals(
-  workspaceRoot: string,
-  compilerBatchId: string,
-): Promise<string[]> {
-  const store = new ProposalStore(workspaceRoot);
-  const rejected: string[] = [];
-  for (const summary of await store.list("pending")) {
-    const envelope = await store.readEnvelope("pending", summary.id);
-    const generatedBy = envelope.generatedBy;
-    if (
-      !generatedBy
-      || typeof generatedBy !== "object"
-      || Array.isArray(generatedBy)
-      || (generatedBy as Record<string, unknown>).compilerBatchId !== compilerBatchId
-    ) continue;
-    await store.reject(summary.id, [{
-      code: "INCOMPLETE_COMPILER_BATCH",
-      message: `Compiler batch ${compilerBatchId} ended without a valid finish handshake.`,
-    }]);
-    rejected.push(summary.id);
-  }
-  const workspace = await WorkspaceStore.create(workspaceRoot);
-  for (const source of await workspace.listSources()) {
-    const titleProposal = source.pendingTitleProposal;
-    if (titleProposal?.generatedBy.compilerBatchId !== compilerBatchId) continue;
-    await workspace.withdrawSourceTitleProposal(source.id, titleProposal.proposalId);
-    rejected.push(titleProposal.proposalId);
-  }
-  rejected.push(...await new SourceAnnotationStore(workspaceRoot).rejectBatch(compilerBatchId));
-  rejected.push(...await new EntityResolutionStore(workspaceRoot).rejectBatch(compilerBatchId));
-  rejected.push(...await new EventResolutionStore(workspaceRoot).rejectBatch(compilerBatchId));
-  for (const source of await workspace.listSources()) {
-    rejected.push(...await new SourceAccountingStore(workspaceRoot).rejectBatchProposals(source.id, compilerBatchId));
-  }
-  return rejected;
-}
-
-/**
- * Reject every pending compiler draft owned by one source preparation run.
- *
- * Reparse can add boundary-calibration batches after its initial batch list is
- * captured. Cleaning only that initial list leaves those dynamic drafts behind,
- * and prepared-cache activation correctly refuses to materialize a rollback
- * while any source proposal is pending. Evidence is the primary ownership
- * boundary; the host-issued compiler batch id also covers proposal kinds whose
- * payload does not carry evidence itself.
- */
-export async function rejectPendingCompilerSourceProposals(
-  workspaceRoot: string,
-  sourceId: string,
-  diagnostic: { code: string; message: string } = {
-    code: "SOURCE_REPARSE_INVALIDATION",
-    message: `Pending proposal was invalidated while reparsing source ${sourceId}.`,
-  },
-): Promise<string[]> {
-  idSchema.parse(sourceId);
-  const store = new ProposalStore(workspaceRoot);
-  const sourceEvidenceIds = new Set((await store.list("pending", sourceId)).map((summary) => summary.id));
-  const rejected: string[] = [];
-  for (const summary of await store.list("pending")) {
-    const envelope = await store.readEnvelope("pending", summary.id);
-    const generatedBy = envelope.generatedBy;
-    const compilerBatchId = generatedBy && typeof generatedBy === "object" && !Array.isArray(generatedBy)
-      ? (generatedBy as Record<string, unknown>).compilerBatchId
-      : undefined;
-    if (
-      !sourceEvidenceIds.has(summary.id)
-      && !(typeof compilerBatchId === "string" && compilerBatchBelongsToSource(compilerBatchId, sourceId))
-    ) continue;
-    await store.reject(summary.id, [diagnostic]);
-    rejected.push(summary.id);
-  }
-  const workspace = await WorkspaceStore.create(workspaceRoot);
-  const source = await workspace.getSource(sourceId);
-  if (source?.pendingTitleProposal) {
-    await workspace.withdrawSourceTitleProposal(sourceId, source.pendingTitleProposal.proposalId);
-    rejected.push(source.pendingTitleProposal.proposalId);
-  }
-  rejected.push(...await new SourceAnnotationStore(workspaceRoot).rejectSource(sourceId));
-  rejected.push(...await new EntityResolutionStore(workspaceRoot).rejectSource(sourceId));
-  rejected.push(...await new EventResolutionStore(workspaceRoot).rejectSource(sourceId));
-  rejected.push(...await new SourceAccountingStore(workspaceRoot).rejectSourceProposals(sourceId));
-  return rejected;
-}
-
-function compilerBatchBelongsToSource(compilerBatchId: string, sourceId: string): boolean {
-  return compilerBatchId.startsWith(`batch-${sourceId}-`)
-    || compilerBatchId.startsWith(`boundary-${sourceId}-`)
-    || compilerBatchId.startsWith(`structure-${sourceId}-`)
-    || compilerBatchId.startsWith(`opening-batch-${sourceId}-`)
-    || compilerBatchId.startsWith(`opening-boundary-${sourceId}-`)
-    || compilerBatchId.startsWith(`opening-structure-${sourceId}-`);
 }
 
 type ProposalClosureCatalog = {

@@ -3,12 +3,12 @@ import path from "node:path";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
 import { preparedSubjectHash } from "../compiler/certification.js";
 import { assertPlayableRevision, buildAdmissionManifest } from "../compiler/cut-admission.js";
-import { tierAtLeast } from "../compiler/cut-admission-schema.js";
+import { DEFAULT_MINIMUM_ADMISSION_TIER, tierAtLeast } from "../compiler/cut-admission-schema.js";
 import { PiStageAgent, type StageAgent } from "../compiler/pipeline/agent.js";
 import { checkPipelineClosure } from "../compiler/pipeline/closure.js";
 import { pipelineContext, runGapLoop, runPipelineStage, type PipelineOptions } from "../compiler/pipeline/compile.js";
 import { releaseHeldScopes } from "../compiler/pipeline/runner.js";
-import { prepareSourceStage } from "../compiler/pipeline/source-stage.js";
+import { prefixLimit, prepareSourceStage } from "../compiler/pipeline/source-stage.js";
 import { PipelineStore } from "../compiler/pipeline/store.js";
 import { SourceMaterialStore } from "../storage/source-material-store.js";
 import { WorkspaceStore, type SourceDocument } from "../storage/workspace-store.js";
@@ -22,30 +22,19 @@ import { withWorkspaceOperationLock, WorkspaceOperationLock } from "../util/work
 import { resolveNovelSource } from "../world/play-experience.js";
 import { resolvePreparationBranchId } from "../workflow/prepare.js";
 import { reviewNovelEvaluation, inspectEvaluationReview } from "../workflow/novel-evaluation-review.js";
-import { newNovelCompilationRun, NovelCompilationRunStore, PIPELINE_PHASES, runNovelCompilation,
-  type NovelCompilationPhase, type NovelCompilationRun } from "../workflow/novel-compilation.js";
+import { newNovelCompilationRun, NovelCompilationRunStore, PIPELINE_PHASES, resolveCompilationSelections, runNovelCompilation,
+  type NovelCompilationPhase, type NovelCompilationRun, type NovelCompilationSelections } from "../workflow/novel-compilation.js";
 import { ingestWorkspaceSource } from "./ingest.js";
 
-export type CompileNovelOptions = {
+export type CompileNovelOptions = NovelCompilationSelections & {
   root: string;
-  configPath?: string;
   novelPath?: string;
   sourceId?: string;
-  branchId?: string;
-  model?: string;
   signal?: AbortSignal;
-  cacheRoot?: string;
   onProgress?: (message: string) => void;
   phase?: NovelCompilationPhase | "status" | "plan";
-  evaluationPlanFile?: string;
-  evaluationPlanHash?: string;
-  /** Prefix compile (design 5.1): compile only through this chapter (1-based) or byte offset. */
-  throughChapter?: number;
-  throughByte?: number;
   /** Test seam: the model side of every pipeline scope. Defaults to an isolated Pi session per scope. */
   agent?: StageAgent;
-  /** Pipeline scopes with non-overlapping ranges that may run side by side (default 1). */
-  concurrency?: number;
 };
 
 /** Pipeline status for one source: scopes by stage, held scopes, usage and cost per source KB. Read-only. */
@@ -70,7 +59,6 @@ export async function inspectPipelineStatus(root: string, source: SourceDocument
 
 /** Read-only: no model calls, migration or publication. */
 export async function inspectNovelCompilation(root: string, sourceId?: string) {
-  const { inspectCompileLoop } = await import("../runtime/compile-loop/state.js");
   const workspace = WorkspaceStore.openReadOnly(root);
   const sources = (await workspace.listSources()).filter((source) => !sourceId || source.id === sourceId);
   const runs = new NovelCompilationRunStore(root);
@@ -84,7 +72,7 @@ export async function inspectNovelCompilation(root: string, sourceId?: string) {
       sourceIntegrity: (await materials.read(source).catch(() => null)) ? "verified" as const : "missing" as const }))),
     compilation: await Promise.all(sources.map(async (source) => {
       const run = await runs.read(source.id);
-      return { sourceId: source.id, run, pipeline: await inspectPipelineStatus(root, source), supervision: inspectCompileLoop(root, source.id),
+      return { sourceId: source.id, run, pipeline: await inspectPipelineStatus(root, source),
         evaluationReview: run?.subjectHash ? await inspectEvaluationReview(root, run.subjectHash) : null,
         evaluation: run?.subjectHash ? await new NovelPlayQualityStore(root).read(run.subjectHash) : null };
     })),
@@ -116,7 +104,6 @@ export async function compileNovelCommand(options: CompileNovelOptions): Promise
     console.log(JSON.stringify(await inspectNovelCompilation(root, options.sourceId), null, 2));
     return;
   }
-  if (options.evaluationPlanFile && options.evaluationPlanHash) throw new Error("Choose --evaluation-plan or --plan-hash, not both.");
   return withWorkspaceOperationLock(root, "compiler", () => compileNovelLocked({ ...options, root }));
 }
 
@@ -131,29 +118,45 @@ export async function certifyPreparedNovel(options: Pick<CompileNovelOptions, "r
   return run!;
 }
 
-async function resolveSource(root: string, options: CompileNovelOptions, project?: Parameters<typeof ingestWorkspaceSource>[2]): Promise<SourceDocument> {
-  if (options.novelPath) {
-    const ingested = await ingestWorkspaceSource(root, options.novelPath, project);
-    if (options.sourceId && options.sourceId !== ingested.document.id) throw new Error("NOVEL_SOURCE_CONFLICT: the file and --source select different immutable novels; correct the selection before retrying.");
-    return ingested.document;
-  }
+async function resolveRegisteredSource(root: string, sourceId?: string): Promise<SourceDocument> {
   const workspace = await WorkspaceStore.create(root), sources = await workspace.listSources();
-  if (options.sourceId) return resolveNovelSource(workspace, options.sourceId);
+  if (sourceId) return resolveNovelSource(workspace, sourceId);
   if (sources.length === 1) return sources[0]!;
   throw new Error(`Select one novel with --source or a novel path. Registered sources: ${sources.map((source) => source.id).join(", ") || "none"}.`);
 }
 
-async function compileNovelLocked(options: CompileNovelOptions): Promise<NovelCompilationRun> {
-  const root = options.root;
-  options.signal?.throwIfAborted();
-  const configPath = options.configPath ?? path.join(root, "novel-harness.yaml");
-  const config = await loadOptionalConfig(configPath);
-  const source = await resolveSource(root, options, config?.project);
-  if (!await new SourceMaterialStore().read(source)) throw new Error("NOVEL_SOURCE_MISSING: re-ingest the original source before compiling; do not substitute another file.");
+async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCompilationRun> {
+  const root = request.root;
+  request.signal?.throwIfAborted();
   const store = new NovelCompilationRunStore(root);
-  const previous = await store.read(source.id);
+  const loadSettings = async (sourceId: string) => {
+    const previous = await store.read(sourceId);
+    const selections = resolveCompilationSelections(previous?.selections, request);
+    const config = await loadOptionalConfig(selections.configPath ?? path.join(root, "novel-harness.yaml"));
+    return { previous, selections, config };
+  };
+  let settingsFromFile: Awaited<ReturnType<typeof loadSettings>> | undefined;
+  let source: SourceDocument;
+  if (request.novelPath) {
+    const ingested = await ingestWorkspaceSource(root, request.novelPath, async (sourceId) => {
+      if (request.sourceId && request.sourceId !== sourceId) throw new Error("NOVEL_SOURCE_CONFLICT: the file and --source select different immutable novels; correct the selection before retrying.");
+      settingsFromFile = await loadSettings(sourceId);
+      return settingsFromFile.config?.project;
+    });
+    source = ingested.document;
+  } else {
+    source = await resolveRegisteredSource(root, request.sourceId);
+  }
+  if (!await new SourceMaterialStore().read(source)) throw new Error("NOVEL_SOURCE_MISSING: re-ingest the original source before compiling; do not substitute another file.");
+  const { previous, selections, config } = settingsFromFile ?? await loadSettings(source.id);
   if (previous && previous.sourceSha256 !== source.contentSha256) throw new Error("NOVEL_SOURCE_CHANGED: the saved run belongs to another source hash. Inspect the source registration; do not retry unchanged.");
   const run = previous ?? newNovelCompilationRun(source);
+  if (request.throughChapter !== undefined || request.throughByte !== undefined) {
+    run.limit = prefixLimit(await prepareSourceStage(root, source), source.bytes, selections);
+  }
+  if (selections.evaluationPlanFile && selections.evaluationPlanFile !== run.selections?.evaluationPlanFile) delete run.planHash;
+  run.selections = selections;
+  const options = { ...request, ...selections };
   const cache = new PreparedNovelCache(root, options.cacheRoot);
   const report = options.onProgress ?? ((message: string) => console.log(message));
   const extractor = config ? profileForRole(config, "extractor").profile : undefined;
@@ -171,10 +174,11 @@ async function compileNovelLocked(options: CompileNovelOptions): Promise<NovelCo
     ...(stageGeneratedBy && Object.keys(stageGeneratedBy).length ? { stageGeneratedBy } : {}), ...(options.concurrency ? { concurrency: options.concurrency } : {}),
     ...(options.throughChapter !== undefined ? { throughChapter: options.throughChapter } : {}), ...(options.throughByte !== undefined ? { throughByte: options.throughByte } : {}),
     ...(options.signal ? { signal: options.signal } : {}) };
-  const minimumAdmissionTier = config?.play?.minimumAdmissionTier;
+  const minimumAdmissionTier = config?.play?.minimumAdmissionTier ?? DEFAULT_MINIMUM_ADMISSION_TIER;
   const requirePlan = async () => {
     const bundle = await cache.candidateSnapshot(source), plans = new NovelEvaluationPlanStore(root);
-    const hash = options.evaluationPlanHash ?? run.planHash ?? (await plans.findCurrent(bundle))?.hash;
+    const hash = options.evaluationPlanHash ?? run.planHash ?? (await plans.findCurrent(bundle,
+      options.evaluationPlanFile ? JSON.parse(await fs.readFile(options.evaluationPlanFile, "utf8")) : undefined))?.hash;
     if (!hash) throw new Error(`EVALUATION_PLAN_REQUIRED: run nwh compile-novel evaluation-plan --source ${source.id}.`);
     validateEvaluationPlan(await plans.read(hash), bundle);
     run.planHash = hash;
@@ -217,9 +221,9 @@ async function compileNovelLocked(options: CompileNovelOptions): Promise<NovelCo
         break;
       }
       case "admit": {
-        const admitted = await cache.admitCandidate(source, minimumAdmissionTier ? { minimumAdmissionTier } : {});
+        const admitted = await cache.admitCandidate(source, { minimumAdmissionTier });
         run.bundleHash = admitted.bundleHash!;
-        const entries = admitted.admission.cuts.flatMap((cut) => cut.actors.filter((actor) => tierAtLeast(actor.tier, minimumAdmissionTier ?? "enterable")));
+        const entries = admitted.admission.cuts.flatMap((cut) => cut.actors.filter((actor) => tierAtLeast(actor.tier, minimumAdmissionTier)));
         report(`Admitted revision ${run.bundleHash}: ${entries.length} cut x actor entr${entries.length === 1 ? "y" : "ies"}; activate with compile-novel activate.`);
         break;
       }
@@ -231,7 +235,7 @@ async function compileNovelLocked(options: CompileNovelOptions): Promise<NovelCo
           validateEvaluationPlan(await plans.read(options.evaluationPlanHash), bundle);
           run.planHash = options.evaluationPlanHash;
         } else if (options.evaluationPlanFile) {
-          run.planHash = (await plans.freeze(JSON.parse(await fs.readFile(path.resolve(root, options.evaluationPlanFile), "utf8")), bundle)).hash;
+          run.planHash = (await plans.freeze(JSON.parse(await fs.readFile(options.evaluationPlanFile, "utf8")), bundle)).hash;
         } else run.planHash = await reviewNovelEvaluation({ root, bundle, model: options.model, signal: options.signal, profile: extractor, onStatus: report });
         report(`Independent evaluation plan: ${run.planHash}`);
         break;
@@ -259,26 +263,30 @@ async function compileNovelLocked(options: CompileNovelOptions): Promise<NovelCo
         if (!frozen) throw new Error(`CANDIDATE_REVISION_MISSING: inspect prepared-cache list --source ${source.id}; do not guess a hash.`);
         assertPlayableRevision(frozen.bundle, minimumAdmissionTier);
         if (preparedSubjectHash(frozen.bundle) !== preparedSubjectHash(await cache.candidateSnapshot(source))) throw new Error("CANDIDATE_REVISION_STALE: compiler inputs changed; rerun closure, archive or admit before activation.");
-        await cache.activate(source, run.bundleHash, minimumAdmissionTier ? { minimumAdmissionTier } : {});
+        await cache.activate(source, run.bundleHash, { minimumAdmissionTier });
         run.activatedBundleHash = run.bundleHash;
         break;
       }
       case "branch": {
-        const active = await cache.loadFreshActive(source, minimumAdmissionTier ? { minimumAdmissionTier } : {});
+        const active = await cache.loadFreshActive(source, { minimumAdmissionTier });
         if (!active) throw new Error(`ACTIVE_NOVEL_REQUIRED: run compile-novel activate --source ${source.id} first.`);
+        const expectedRevision = run.activatedBundleHash ?? active.bundleHash;
+        if (active.bundleHash !== expectedRevision) throw new Error(`ACTIVE_REVISION_CHANGED: expected ${expectedRevision}, found ${active.bundleHash}. Activate this run's revision before creating its branch.`);
         if (preparedSubjectHash(active.bundle) !== preparedSubjectHash(await cache.candidateSnapshot(source))) throw new Error("ACTIVE_CANDIDATE_STALE: activate the current candidate before creating its branch.");
         const branches = new BranchStore(root);
         let branchId = options.branchId ?? run.branchId ?? await resolvePreparationBranchId(root, source);
         if ((await branches.listIds()).includes(branchId)) {
           const branch = await branches.read(branchId);
-          if (branch.sourceId !== source.id || branch.preparedRevisionHash !== active.bundleHash) {
+          if (branch.sourceId !== source.id || branch.preparedRevisionHash !== expectedRevision) {
             if (options.branchId) throw new Error(`BRANCH_REVISION_CONFLICT: ${branchId} is pinned to another revision. Choose a new --branch; existing history cannot be overwritten.`);
             branchId = await resolvePreparationBranchId(root, source, undefined, { preferNew: true });
           } else { run.branchId = branchId; break; }
         }
         run.branchId = branchId;
         await store.write(run);
-        await createWorldBranch(root, branchId, undefined, source.id, options.cacheRoot);
+        await createWorldBranch(root, branchId, undefined, source.id, options.cacheRoot, undefined, expectedRevision, undefined, { minimumAdmissionTier });
+        const delivered = await branches.read(branchId);
+        if (delivered.sourceId !== source.id || delivered.preparedRevisionHash !== expectedRevision) throw new Error(`BRANCH_REVISION_CONFLICT: ${branchId} did not pin the expected source and revision ${expectedRevision}.`);
         break;
       }
     }

@@ -27,19 +27,6 @@ export function entryContextFields(values: Record<string, StateValue>, registry 
   return contextFields(values, registry);
 }
 
-/** Conservative regression comparison when no catalog is available. This
- * never authorizes an entry; proposal/entry boundaries perform full validation. */
-export function entryDeltaRetainsContext(delta: StateDelta, actorId: string): boolean {
-  const values: Record<string, StateValue> = {};
-  for (const op of delta.operations) if ("entityId" in op && op.entityId === actorId) {
-    if (op.op === "set") values[op.field] = op.value;
-    else if (op.op === "unset") delete values[op.field];
-    else if (op.op === "adjust-number" && typeof values[op.field] === "number") values[op.field] = Number(values[op.field]) + op.amount;
-  }
-  try { return values["character.alive"] !== false && contextFields(values, new StateSchemaRegistry(DEFAULT_STATE_FIELDS)).length > 0; }
-  catch { return false; }
-}
-
 /** Context grounding only. Actual action and autonomous-driver proofs are
  * separate obligations. The number/names of off-scene characters are irrelevant. */
 export function assessEntryState(actorId: string, entry: EntryState, catalog: EntryAgencyCatalog,

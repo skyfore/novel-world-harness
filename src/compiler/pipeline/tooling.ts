@@ -47,7 +47,10 @@ export function pipelineTool<I>(spec: {
       if (!parsed.success) {
         throw new Error(`Invalid ${spec.name} input: ${parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}. Correct these fields and retry once.`);
       }
-      return jsonResult(await withHostLock(() => spec.execute(parsed.data, signal)));
+      return jsonResult(await withHostLock(() => {
+        signal?.throwIfAborted();
+        return spec.execute(parsed.data, signal);
+      }));
     },
   }) as unknown as ToolDefinition;
 }

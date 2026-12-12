@@ -16,7 +16,7 @@ export {
 } from "./compiler/converge.js";
 export { EvidenceVerifier, type EvidenceInspection, type EvidenceVerification } from "./compiler/evidence.js";
 export { EvidenceAssertionStore, evidenceAssertionSourceIds, validateEvidenceAssertionTargets } from "./compiler/evidence-assertions.js";
-export { jsonPointerExists, modelEvidenceSelectorSchema, modelEvidenceSelectorsSchema, modelTextSelectorSchema, resolveTextAnchor, resolveTextSelectorAnchor, textAnchorForByteRange, type ModelEvidenceSelector, type ModelTextSelector } from "./compiler/text-anchors.js";
+export { jsonPointerExists, modelEvidenceSelectorSchema, modelEvidenceSelectorsSchema, modelTextSelectorSchema, resolveTextAnchor, textAnchorForByteRange, type ModelEvidenceSelector, type ModelTextSelector } from "./compiler/text-anchors.js";
 export {
   SOURCE_ANNOTATION_ONTOLOGY_VERSION,
   SourceAnnotationStore,
@@ -47,14 +47,11 @@ export {
 export {
   ENTITY_RESOLUTION_ONTOLOGY_VERSION,
   EntityResolutionStore,
-  generateEntityResolutionCandidates,
   identityResolutionCandidateSchema,
   identityResolutionProposalSchema,
   identityResolutionSchema,
   inspectEntityResolutionCoverage,
   validateCommittedEntityResolutionTrace,
-  validateEntityProposalResolutionTrace,
-  validateIdentityResolutionClosure,
   type EntityResolutionCoverage,
   type IdentityResolution,
   type IdentityResolutionCandidate,
@@ -70,11 +67,8 @@ export {
   eventResolutionProposalSchema,
   eventResolutionRelationSchema,
   eventResolutionSchema,
-  generateEventResolutionCandidates,
   inspectEventResolutionCoverage,
   validateCommittedEventResolutionTrace,
-  validateEventProposalResolutionTrace,
-  validateEventResolutionClosure,
   type DeterministicEventResolutionCandidate,
   type EventResolution,
   type EventResolutionCandidate,
@@ -110,22 +104,18 @@ export {
 export { PossibilityCommitService, type PossibilityValidation } from "./compiler/possibility-commit.js";
 export { PreparedNovelCache, preparedNovelBundleSchema, type PreparedCacheResult, type PreparedCacheRevision, type PreparedNovelBundle } from "./compiler/prepared-cache.js";
 export { compileNovelCommand, inspectNovelCompilation, type CompileNovelOptions } from "./commands/compile-novel.js";
-export { compileNovelWithLoop, type SupervisedCompileOptions } from "./commands/compile-novel-loop.js";
 export { NOVEL_COMPILATION_PHASES, type NovelCompilationPhase } from "./workflow/novel-compilation.js";
 export { eventExecutionSchema, applyEventExecutions, validateEventExecutions, type EventExecution } from "./world/event-execution.js";
-export { buildPreparedClosure, affectedClosureNodes, staleClosureNodes, closureGraphSchema, type ClosureGraph, type ClosureKind } from "./compiler/closure.js";
+export { buildPreparedClosure, affectedClosureNodes, closureGraphSchema, type ClosureGraph, type ClosureKind } from "./compiler/closure.js";
 export { closureRepairDiagnostics } from "./compiler/closure-repair.js";
 export { buildSceneExecutionContracts, sceneExecutionContractSchema, type SceneExecutionContract } from "./compiler/scene-execution-contracts.js";
 export { assessSemanticSupport, supportAssessmentSchema, supportReviewSchema, type SupportAssessment, type SupportReview } from "./compiler/semantic-support.js";
 export { compilerProposalArtifactId, CompilerProposalService, type CompilerProposalKind } from "./compiler/proposals.js";
 export {
-  validateAttributionProposalTrace,
   validateCommittedAttributionTrace,
   validateCommittedKnowledgeAcquisitionTrace,
-  validateKnowledgeAcquisitionProposalTrace,
 } from "./compiler/attribution-trace.js";
 export { CompilerCommitService, CompilerValidator, type CompilerConvergenceProgress, type CompilerValidation } from "./compiler/validator.js";
-export { lowerUnresolvedEntryPresence } from "./compiler/entry-presence.js";
 export {
   evaluateCompilerAgainstGold,
   compilerGoldSchema,

@@ -8,7 +8,6 @@ import type {
   Attribution,
   CanonicalEvent,
   Claim,
-  CommittedEvent,
   Entity,
   EventParticipation,
   EventRelation,

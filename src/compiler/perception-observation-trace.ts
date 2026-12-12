@@ -1,8 +1,6 @@
-import { ProposalStore } from "../world/canonical-model.js";
-import { z } from "zod";
 import { contentHash } from "../world/canonical.js";
-import { idSchema, type EvidenceRef, type ValidationIssue } from "../world/model.js";
-import { perceptionObservationSchema, type PerceptionObservation } from "../world/perception-observation.js";
+import { type ValidationIssue } from "../world/model.js";
+import { type PerceptionObservation } from "../world/perception-observation.js";
 import { SourceAnnotationStore, type SourceAnnotation } from "./annotations.js";
 import { EntityResolutionStore, type IdentityResolution } from "./entity-resolution.js";
 import { EventResolutionStore, type EventResolution } from "./event-resolution.js";
@@ -13,9 +11,6 @@ export type PerceptionTraceCatalog = {
   identities: readonly IdentityResolution[];
   events: readonly EventResolution[];
 };
-export const perceptionObservationInputSchema = perceptionObservationSchema.omit({ trace: true, evidence: true }).extend({
-  trace: z.object({ observerMentionId: idSchema, eventMentionId: idSchema }).strict(),
-}).strict();
 const recovery = "Use same-source find_source_annotations with the required annotation_type; copy results[].readArguments.ref into read_source_annotation.ref and payload.id into the logical mention field. For observer identity use same-source find_identity_resolutions and copy results[].ref into read_identity_resolution.ref; for the event use find_event_resolutions and copy results[].ref into read_event_resolution.ref. Use only returned logical IDs; the host freezes revision hashes. At most one corrected retry within current authority. If perception, identity, event scope or source evidence is absent, preserve drafts and stop for host review; never guess, relabel a report or retry unchanged.";
 
 export async function loadPerceptionTraceCatalog(root: string, source: string,
@@ -37,18 +32,6 @@ export async function loadPerceptionTraceCatalog(root: string, source: string,
     for (const mentionId of proposal.payload.eventMentionIds) eventMap.set(mentionId, proposal.payload);
   }
   return { annotations: annotationMap, identities: [...identityMap.values()], events: [...new Map([...eventMap.values()].map(item => [item.id, item])).values()] };
-}
-
-export function hydratePerceptionObservationInput(input: unknown, evidence: EvidenceRef[], catalog: PerceptionTraceCatalog): PerceptionObservation {
-  const value = perceptionObservationInputSchema.parse(input);
-  const observer = catalog.annotations.get(value.trace.observerMentionId), event = catalog.annotations.get(value.trace.eventMentionId);
-  const identity = catalog.identities.find(item => item.mentionId === value.trace.observerMentionId);
-  const resolution = catalog.events.find(item => item.eventMentionIds.includes(value.trace.eventMentionId));
-  if (observer?.annotationType !== "entity-mention" || event?.annotationType !== "event-mention" || !identity || !resolution) throw new Error(`PERCEPTION_TRACE_MISSING: ${recovery}`);
-  return perceptionObservationSchema.parse({ ...value, evidence, trace: {
-    observerMentionId: observer.id, observerMentionHash: contentHash(observer), observerResolutionId: identity.id, observerResolutionHash: contentHash(identity),
-    eventMentionId: event.id, eventMentionHash: contentHash(event), eventResolutionId: resolution.id, eventResolutionHash: contentHash(resolution), anchors: event.extentAnchors,
-  } });
 }
 
 export async function validatePerceptionObservationTrace(root: string, observation: PerceptionObservation, catalog?: PerceptionTraceCatalog): Promise<ValidationIssue[]> {
@@ -79,17 +62,5 @@ export async function validatePerceptionObservationTrace(root: string, observati
     ...(observer.annotationType === "entity-mention" ? [observer.anchor] : []),
     ...(event.annotationType === "event-mention" ? [event.triggerAnchor] : [])];
   for (const anchor of anchors) for (const issue of (await verifier.inspectAnchor(anchor)).issues) fail(issue.code, issue.message);
-  return issues;
-}
-
-export async function validatePerceptionObservationProposalTrace(root: string, source: string, worldIds: readonly string[], annotationIds: readonly string[], identityIds: readonly string[], eventIds: readonly string[]): Promise<string[]> {
-  const catalog = await loadPerceptionTraceCatalog(root, source, annotationIds, identityIds, eventIds), proposals = new ProposalStore(root), issues: string[] = [];
-  for (const id of worldIds) {
-    const envelope = await proposals.readEnvelope("pending", id).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return undefined; throw error; });
-    if (envelope?.kind !== "perception-observation") continue;
-    const observation = perceptionObservationSchema.parse(envelope.payload);
-    if (observation.trace.anchors.some(anchor => anchor.sourceId !== source)) issues.push(`PERCEPTION_SOURCE_MISMATCH: ${id}. ${recovery}`);
-    issues.push(...(await validatePerceptionObservationTrace(root, observation, catalog)).map(issue => `${id}: ${issue.code}: ${issue.message}`));
-  }
   return issues;
 }

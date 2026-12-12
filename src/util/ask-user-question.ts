@@ -62,11 +62,3 @@ export const askUserQuestion: AskUserQuestion = async <T extends string>(questio
     terminal.close();
   }
 };
-
-export function recommendedAnswer(): AskUserQuestion {
-  return async <T extends string>(question: UserQuestion<T>): Promise<T> => {
-    const recommended = question.options.find((option) => option.recommended) ?? question.options[0];
-    if (!recommended) throw new Error(`Question '${question.header}' has no options.`);
-    return recommended.value;
-  };
-}

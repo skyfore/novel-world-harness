@@ -2,7 +2,6 @@ import { registerNwhContextProjection } from "./context-projection.js";
 import { withPlayModelBudget } from "../runtime/play-model-budget.js";
 import { currentRuntimeHooks, hookError } from "../runtime/hooks.js";
 import { withCommandHooks } from "./pi-hooks.js";
-import { INITIAL_WORLD_INPUT_GUIDANCE } from "../compiler/initial-world-preflight.js";
 import { compileNovelCommand } from "../commands/compile-novel.js";
 import { ingestWorkspaceSource } from "../commands/ingest.js";
 import { FULL_COMPILATION_PHASES, NovelCompilationRunStore, type NovelCompilationPhase } from "../workflow/novel-compilation.js";
@@ -13,7 +12,6 @@ import { Key, Markdown, Text, matchesKey } from "@earendil-works/pi-tui";
 import { expandFileMentions } from "./file-mentions.js";
 import { createNwhWelcomeHeader, hasPlayerConversation, isFreshConversation, NWH_WORKING_FRAMES } from "./nwh-welcome.js";
 import { LocalFileWorkspace } from "../workspace/local-files.js";
-import { inspectPreparation, resolvePreparationBranchId } from "../workflow/prepare.js";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
 import { WorkspaceStore, type SourceDocument } from "../storage/workspace-store.js";
 import { PlaySessionStore } from "../world/play-session.js";
@@ -53,9 +51,8 @@ import { formatCharacters, formatInstances, formatNovels, formatProgress } from 
 import { createTuiUserQuestion } from "../util/tui-user-question.js";
 import type { UserQuestionCustomInput } from "../util/ask-user-question.js";
 import { auditCompiler } from "../compiler/audit.js";
-import { WorkspaceOperationLock, withWorkspaceOperationLock } from "../util/workspace-lock.js";
+import { withWorkspaceOperationLock } from "../util/workspace-lock.js";
 import { NwhTask, showNwhTask, taskSummary } from "./nwh-task.js";
-import { createWorldBranch } from "../world/instance.js";
 import {
   settlePlaySceneNarration,
   buildPlayOpeningFrame,
@@ -84,8 +81,6 @@ import { createRenameSessionTool, normalizeSessionTitle } from "./session-title.
 import { createNwhModelLoadingIndicator } from "./nwh-model-loading.js";
 import { NWH_DOUBLE_CTRL_C_WINDOW_MS, NwhDoubleCtrlCExit } from "./nwh-exit.js";
 import { classifyPlayerInput, renderPlayerMetaResponse } from "../world/player-input-route.js";
-import { projectNwhModelMessages, type NwhContextMessage } from "./context-policy.js";
-import { promptJson } from "../util/prompt-data.js";
 
 export type NwhInteractionMode = "assistant" | "compiler";
 
@@ -292,17 +287,6 @@ function upgradeLegacyPlayerChoices(value: unknown): unknown {
   });
 }
 
-/**
- * Compiler turns stay visible in the transcript, but completed compiler
- * prompts/answers must not silently become context for a later assistant turn.
- */
-export function filterNwhModelContext<T extends NwhContextMessage>(
-  messages: readonly T[],
-  compilerTurnActive: boolean,
-): T[] {
-  return projectNwhModelMessages(messages, compilerTurnActive);
-}
-
 export function createNwhExtension(options: NwhExtensionOptions): ExtensionFactory {
   const { workspace, saveSession, mode } = options;
   return (pi: ExtensionAPI) => {
@@ -319,7 +303,6 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
         : new Markdown(content, 1, 0, getMarkdownTheme());
     });
     let activeSourceId: string | undefined;
-    let compilerOperationLock: WorkspaceOperationLock | undefined;
     let playerMode = false;
     let selectedPlay: SelectedPlayExperience | undefined;
     let activePlayerScene: {
@@ -337,16 +320,6 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
     let taskForeground = false;
     const hostActivities = new Map<string, symbol>();
     const preparedCache = new PreparedNovelCache(workspace.root, options.preparedCacheRoot);
-    const acquireCompilerOperationLock = async (): Promise<WorkspaceOperationLock> => {
-      if (compilerOperationLock) throw new Error("A compiler operation lock is already held by this TUI session.");
-      compilerOperationLock = await WorkspaceOperationLock.acquire(workspace.root, "compiler");
-      return compilerOperationLock;
-    };
-    const releaseCompilerOperationLock = async (lock = compilerOperationLock): Promise<void> => {
-      if (!lock) return;
-      if (compilerOperationLock === lock) compilerOperationLock = undefined;
-      await lock.release();
-    };
     const taskRunning = () => activeTask?.snapshot.status === "running"
       || activeTask?.snapshot.status === "cancelling";
     let managedSessionName: string | undefined;
@@ -361,13 +334,6 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
       setAgentSessionName(title);
     };
     pi.registerTool(withNwhToolRecovery(createRenameSessionTool(setAgentSessionName)));
-    let assistantToolNames: string[];
-    try {
-      assistantToolNames = [...new Set([...pi.getActiveTools(), "rename_session"])];
-    } catch {
-      // Synthetic embedding contexts may not expose Pi's active-tool registry.
-      assistantToolNames = ["rename_session"];
-    }
 
     const beginHostActivity = (ctx: ExtensionContext, key: string, initial: string) => {
       const token = Symbol(key);
@@ -477,7 +443,7 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
       const unsubscribe = task.subscribe(() => syncTaskChrome(ctx, task));
       task.start(async (signal) => {
         const selectedModel = ctx.model ? modelLabel(ctx.model) : undefined;
-        const run = await compileNovelCommand({ root: workspace.root, configPath: path.join(workspace.root, "novel-harness.yaml"), sourceId: request.sourceId,
+        const run = await compileNovelCommand({ root: workspace.root, sourceId: request.sourceId,
           ...(selectedModel ? { model: selectedModel } : {}), ...(request.phase ? { phase: request.phase } : {}), ...(request.branchId ? { branchId: request.branchId } : {}),
           cacheRoot: options.preparedCacheRoot, signal, onProgress: (message) => { task.log(message); task.update(message); } });
         if (run?.branchId) task.log(`Playable branch: ${run.branchId}`);
@@ -1336,7 +1302,6 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
       shuttingDown = true;
       stopTerminalInput?.();
       stopTerminalInput = undefined;
-      await releaseCompilerOperationLock();
       if (startupRestorePromise) await startupRestorePromise;
       const pendingPlayerTurn = activePlayerTurn;
       if (pendingPlayerTurn?.cancellable) pendingPlayerTurn.controller.abort();

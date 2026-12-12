@@ -1,19 +1,14 @@
 import type { Entity, EvidenceAssertion, ValidationIssue } from "./model.js";
-import { worldArtifactReferences, worldReferenceFields, type ReferenceFields, type WorldReferenceKind } from "./artifact-references.js";
+import { worldArtifactReferences, type ReferenceFields, type WorldReferenceKind } from "./artifact-references.js";
 import type { WorldModelContext } from "./engine.js";
 
 type Catalog = Partial<WorldModelContext>;
-export const entityConsumerFields = new Set(Object.entries(worldReferenceFields).filter(([, kind]) => kind === "entity").map(([field]) => field));
 const catalogs = {
   entity: "entities", event: "events", rule: "rules", claim: "claims", proposition: "propositions", attribution: "attributions",
   action: "actionSchemas", frame: "eventFrames", "event-execution": "eventExecutions", "semantic-effect": "semanticEffects",
   acquisition: "acquisitions", "perception-observation": "perceptionObservations", "utterance-expression": "utteranceExpressions",
   norm: "normTemplates", process: "processTemplates", constraint: "actionConstraints", goal: "actorGoals", scene: "sceneOccurrences",
 } satisfies Record<WorldReferenceKind, keyof Catalog>;
-
-export function identityConsumerReferences(value: unknown, fields: ReferenceFields, pointer = ""): { id: string; pointer: string }[] {
-  return worldArtifactReferences(value, fields, pointer).filter(ref => ref.kind === "entity");
-}
 
 export function identityConsumptionIssues(value: unknown, entities: ReadonlyMap<string, Entity>, fields: ReferenceFields, catalog: Catalog = {}): ValidationIssue[] {
   if (![...entities.values()].some(entity => entity.identityConsumption?.mode === "quarantined")) return [];

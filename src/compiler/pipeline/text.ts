@@ -26,8 +26,6 @@ export function renderUnits(units: readonly WindowUnit[]): string {
   return units.filter((unit) => unit.text.trim()).map((unit) => `[${unit.label}] ${unit.text.replace(/\s+$/u, "").replace(/\n/gu, " ")}`).join("\n");
 }
 
-export function sourceText(bytes: Uint8Array, range: ByteRange): string { return slice(bytes, range); }
-
 export const spanSelectorSchema = z.object({
   unit: z.string().regex(/^u\d{4,}$/u).describe("Unit label from the scope text, e.g. u0012"),
   text: z.string().min(1).max(2_000).describe("Exact text copied from that unit"),

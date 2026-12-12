@@ -12,21 +12,20 @@ import { WebEventBroker } from "../web/event-stream.js";
 import { webError } from "../web/errors.js";
 import { OperationManager, type OperationRunContext } from "../web/operation-manager.js";
 import { readPreparationSnapshot } from "./preparation-projection.js";
-import { compileNovelWithLoop, type SupervisedCompileOptions } from "../commands/compile-novel-loop.js";
-import { inspectCompileLoop } from "../runtime/compile-loop/state.js";
+import { compileNovelCommand, type CompileNovelOptions } from "../commands/compile-novel.js";
 import { FULL_COMPILATION_PHASES, NovelCompilationRunStore, type NovelCompilationPhase } from "../workflow/novel-compilation.js";
 
 /**
  * Browser preparation drives the same slim compile chain as the CLI
- * (iteration 02): "all" runs the full chain (supervised), "next" runs the
+ * (iteration 02): "all" runs the full chain, "next" runs the
  * next unfinished phase once. Every pipeline scope is an isolated model job.
  */
 export interface PreparationDependencies {
-  compileNovel(options: SupervisedCompileOptions): Promise<unknown>;
+  compileNovel(options: CompileNovelOptions): Promise<unknown>;
 }
 
 const defaultDependencies: PreparationDependencies = {
-  compileNovel: compileNovelWithLoop,
+  compileNovel: compileNovelCommand,
 };
 
 export interface PreparationApplicationServiceOptions {
@@ -74,7 +73,6 @@ export class PreparationApplicationService {
 
   private async runPreparation(sourceId: string, input: PrepareNovelRequest, context: OperationRunContext): Promise<PreparationSnapshot> {
     context.signal.throwIfAborted();
-    this.assertSupervisorAllowsPreparation(sourceId);
     const progress = new PreparationProgress(context);
     const phase = input.mode === "next" ? await nextCompilationPhase(this.root, sourceId) : undefined;
     progress.phase(phase ? `compiling-${phase}` : "continuing-novel-compilation");
@@ -84,17 +82,12 @@ export class PreparationApplicationService {
       ...(this.options.configPath ? { configPath: this.options.configPath } : {}),
       ...(input.model ?? this.options.model ? { model: input.model ?? this.options.model } : {}),
       ...(input.branchId ? { branchId: input.branchId } : {}),
-      ...(phase ? { phase, loop: false } : {}),
+      ...(phase ? { phase } : {}),
       signal: context.signal, onProgress: (message) => progress.log(message) });
     progress.flush();
     const result = await this.inspect(sourceId, input.branchId);
     this.options.events.publish("catalog.invalidated", { reason: "preparation-finished", sourceId, stage: result.stage }, { operationId: context.operationId });
     return result;
-  }
-
-  private assertSupervisorAllowsPreparation(sourceId: string): void {
-    const supervision = inspectCompileLoop(this.root, sourceId);
-    if (supervision?.phase === "BREAK") throw new Error(`COMPILE_LOOP_RETAINED_STOP: ${supervision.reason}. Inspect nwh compile-novel plan --source ${sourceId} and resolve the original host condition before resuming the retained supervisor. Browser preparation cannot renew consumed stages or budgets; do not retry unchanged.`);
   }
 
   private async requireSource(sourceId: string): Promise<void> {
@@ -153,12 +146,4 @@ class PreparationProgress {
   flush(): void {
     this.phase("checkpointed");
   }
-}
-
-function traceError(error: unknown) {
-  return {
-    code: error instanceof Error && error.name === "AbortError" ? "OPERATION_CANCELLED" : "PREPARATION_FAILED",
-    message: error instanceof Error ? error.message : String(error),
-    retryable: false,
-  };
 }

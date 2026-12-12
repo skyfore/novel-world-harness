@@ -13,7 +13,7 @@ import {
   type SourceAnnotation,
 } from "../compiler/annotations.js";
 import { EntityResolutionStore, type IdentityResolution } from "../compiler/entity-resolution.js";
-import { EventResolutionStore, type EventResolution } from "../compiler/event-resolution.js";
+import { EventResolutionStore } from "../compiler/event-resolution.js";
 import { EvidenceAssertionStore } from "../compiler/evidence-assertions.js";
 import type { EvidenceRef, StateOperation } from "../world/model.js";
 import { worldRuleEvidence } from "../world/world-rule-ontology.js";

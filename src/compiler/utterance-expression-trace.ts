@@ -1,6 +1,5 @@
 import { contentHash } from "../world/canonical.js";
-import { ProposalStore } from "../world/canonical-model.js";
-import { utteranceExpressionSchema, type UtteranceExpression } from "../world/utterance-expression.js";
+import { type UtteranceExpression } from "../world/utterance-expression.js";
 import type { ValidationIssue } from "../world/model.js";
 import { EvidenceVerifier } from "./evidence.js";
 import { loadTraceCatalog, type AttributionTraceCatalog } from "./attribution-trace.js";
@@ -38,24 +37,6 @@ export async function validateUtteranceExpressionTrace(
     const inspection = await verifier.inspectAnchor(anchor);
     for (const issue of inspection.issues) fail(issue.code, issue.message, index === 0 ? "quotation.anchor" : `fragments.${index - 1}.anchor`);
     if (index > 0 && inspection.excerpt !== expression.fragments[index - 1]!.text) fail("EXPRESSION_FRAGMENT_BYTES_MISMATCH", "Expression fragment differs from immutable source bytes.", `fragments.${index - 1}.text`);
-  }
-  return issues;
-}
-
-export async function validateUtteranceExpressionProposalTrace(
-  workspaceRoot: string, sourceId: string, worldProposalIds: readonly string[], annotationProposalIds: readonly string[], resolutionProposalIds: readonly string[],
-): Promise<string[]> {
-  const catalog = await loadTraceCatalog(workspaceRoot, sourceId, annotationProposalIds, resolutionProposalIds);
-  const store = new ProposalStore(workspaceRoot);
-  const issues: string[] = [];
-  for (const id of [...new Set(worldProposalIds)]) {
-    let proposal: Record<string, unknown>;
-    try { proposal = await store.readEnvelope("pending", id); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
-    if (proposal.kind !== "utterance-expression") continue;
-    const expression = utteranceExpressionSchema.parse(proposal.payload);
-    if (expression.quotation.anchor.sourceId !== sourceId) issues.push(`${id}: EXPRESSION_SOURCE_MISMATCH. ${recovery}`);
-    issues.push(...(await validateUtteranceExpressionTrace(workspaceRoot, expression, catalog)).map(issue => `${id}: ${issue.code}: ${issue.message}`));
   }
   return issues;
 }

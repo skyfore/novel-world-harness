@@ -17,6 +17,8 @@
 
 验证语料：《龙族1》工作区（`a28585b1cf867f3e3a16`），通过 `PreparedNovelCache.repairCandidateSnapshot` 只读构建候选 bundle（约 190 秒，带 1 个 `SOURCE_ISOLATED_BASELINE_INVALID` 基线问题，不影响时间线与切面诊断）。
 
+按[现行方案的八项复核](../novel-world-design/README.zh-CN.md)，一次行动还需追到当地独立决定、跨地传递、当事人能察觉的后果与下一次机会。下文的历史计数没有分别考察这些过程，不能据此认定长期自主推进已经成立。
+
 ## M1 时间线（已完成）
 
 | 工作包 | 提交 | 结果 |

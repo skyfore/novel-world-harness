@@ -8,21 +8,23 @@
 
 ## 当前设计
 
-第一次阅读建议从[总设计](./iteration/novel-world-design/README.zh-CN.md)开始，再看[《万里灯河》的十四年推演](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md)。同一块旧玉，三十章时可以卖，九百多章时才知道它的来历。两个时刻之间的人生决定后来还有哪些办法。
+第一次阅读建议从[总设计](./iteration/novel-world-design/README.zh-CN.md)开始，再看[《万里灯河》的十四年与停更后的十年](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md)。第三十章卖掉的旧玉，九百多章才揭晓来历。等到认出它，异地借回的时机可能早已过去。往前一个冬天，想保住夜学的人仍有时间做事。
+
+本轮修订围绕世界解析完整性、因果解释、多尺度自主推进和世界长期发展展开。[总设计第六节](./iteration/novel-world-design/README.zh-CN.md)逐项对照八个风险、相应的设计判断和能推翻判断的例子。
 
 | 想了解什么 | 文档 |
 | --- | --- |
 | 从选书、选择阅读进度到进入角色，分开经历、重返旧地和追更 | [产品流程](./iteration/novel-world-design/product-flow.zh-CN.md) |
-| 如何通读千章、跨卷追证、解释原著并找出可介入的时刻 | [总设计与解析流程](./iteration/novel-world-design/README.zh-CN.md) |
-| 如何还原不同时代与地域里的身份、资源、规则、记忆和正在发生的事 | [世界模型](./iteration/novel-world-design/world-model.zh-CN.md) |
-| 一次行动怎样产生后果，谁在玩家离开后继续做事 | [自主推进](./iteration/novel-world-design/evolution.zh-CN.md) |
+| 如何发现整条漏掉的生活，从结果反查谁最早有理由行动、最晚何时还来得及 | [总设计与解析流程](./iteration/novel-world-design/README.zh-CN.md) |
+| 多种解释都符合原著时怎样取舍，身份、资源、机会和制度如何随历史改变 | [世界模型](./iteration/novel-world-design/world-model.zh-CN.md) |
+| 谁在玩家离开后继续做事，怎样度过几年、移交责任、形成新的本事和生活 | [自主推进](./iteration/novel-world-design/evolution.zh-CN.md) |
 | 新章揭露旧事、作者重写、发现误读时，哪些判断需要改变 | [连载更新与玩家的独立历史](./iteration/novel-world-design/serial-updates.zh-CN.md) |
 | 怎样用原文和不同选择评价完整性、长期推进与连载衔接 | [长篇作品评审方案](./iteration/novel-world-design/long-form-evaluation.zh-CN.md) |
-| 具体选择如何影响十四年后的局面，或改变眼前十五分钟 | [长篇《万里灯河》](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md) · [短篇《晚潮》](./iteration/novel-world-design/walkthrough.zh-CN.md) |
+| 具体选择如何改变眼前十五分钟、十四年后的春议和下一代人的生活 | [长篇《万里灯河》](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md) · [短篇《晚潮》](./iteration/novel-world-design/walkthrough.zh-CN.md) |
 
 ## 设计依据与历史记录
 
-[三百万字长篇连载方案架构评审](./iteration/architecture-review/long-form-design-review.zh-CN.md)回到《万里灯河》春议前的几个冬天，追问哪些线索容易整条漏掉，远方的人何时会自行行动，原著停更后下一代还能做什么。文中的修改建议与上方受评方案分开保留。
+[三百万字长篇连载方案架构评审](./iteration/architecture-review/long-form-design-review.zh-CN.md)记录了本轮修订的起点。受评方案保留在提交 `d1fe385`。上方各专题已经吸收评审意见，原评审保留当时的判断，便于对照。
 
 [《龙族1》专题评审](./iteration/architecture-review/README.zh-CN.md)从原文的入学选择、两次授权和尾声追查哪些差异会改变后续。它包含情节透露。[实现证据附录](./iteration/architecture-review/implementation-evidence.zh-CN.md)记录当时在指定版本观察到的问题和小规模实验的边界。
 

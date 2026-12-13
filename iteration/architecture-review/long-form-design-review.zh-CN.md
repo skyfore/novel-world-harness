@@ -2,7 +2,9 @@
 
 长篇连载方案架构评审 · 2026-12-14
 
-[文档导览](../../README.md) ｜ [受评方案](../novel-world-design/README.zh-CN.md) ｜ [十四年推演](../novel-world-design/long-form-walkthrough.zh-CN.md) ｜ [长篇作品评审方案](../novel-world-design/long-form-evaluation.zh-CN.md)
+[文档导览](../../README.md) ｜ [现行总设计](../novel-world-design/README.zh-CN.md) ｜ [十四年推演](../novel-world-design/long-form-walkthrough.zh-CN.md) ｜ [长篇作品评审方案](../novel-world-design/long-form-evaluation.zh-CN.md)
+
+> **版本说明**　这份评审针对提交 `d1fe385` 中的方案。下文保留当时的分析和建议，文档链接通往修订后的现行版本。[总设计第六节](../novel-world-design/README.zh-CN.md)列出四个方向、八项不足与相应修订。冬天提前查找、失册后参与议事、六户分配和下一代授课已经写入[长篇推演第三至六节](../novel-world-design/long-form-walkthrough.zh-CN.md)，均为设计对照。
 
 ## 评审结论
 

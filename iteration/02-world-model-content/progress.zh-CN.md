@@ -15,6 +15,8 @@
 
 当前按[全书解析与入口设计](../novel-world-design/README.zh-CN.md)和[长篇作品评审方案](../novel-world-design/long-form-evaluation.zh-CN.md)讨论这些问题。下文按日期保留原有工程记录。
 
+当前复核还要追到原来主持人离开以后的下一次分配、交接与接班。若原著主角不再参与，独立发展的地方能否维持日常、谁有能力建立新办法、为何会失败，须用[自主推进第五、六节](../novel-world-design/evolution.zh-CN.md)和[长篇评审](../novel-world-design/long-form-evaluation.zh-CN.md)另行核对。下文的完成记录没有覆盖这些判断。
+
 ## 外层工程循环退役与过期代码清理（2026-11-20，已完成）
 
 用户指示“删除过期的代码，全新的开始”，设计 7.3 的待确认项就此定为退役。不调用模型，不写龙族工作区，没有清除任何数据。

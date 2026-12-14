@@ -1,3 +1,4 @@
+import { compareHistoricalOrigins, compareOrigins, historicalImpact } from "./history-impact.js";
 import type { WorldEngine } from "./engine.js";
 import { KnowledgeProjector } from "./knowledge.js";
 import type { CommitId, KnowledgeFact, WorldState } from "./model.js";
@@ -15,6 +16,8 @@ export type WorldBranchDiff = {
   left: { branch: string; head: CommitId };
   right: { branch: string; head: CommitId };
   commonAncestor?: CommitId;
+  comparison: ReturnType<typeof compareOrigins>;
+  historicalDependencies: { left: ReturnType<typeof compareHistoricalOrigins>; right: ReturnType<typeof compareHistoricalOrigins> };
   stateDifferences: StateDifference[];
   history: { leftOnly: HistoryDifference[]; rightOnly: HistoryDifference[] };
   knowledgeDifferences: KnowledgeDifference[];
@@ -35,7 +38,16 @@ export async function diffWorldBranches(engine: WorldEngine, leftBranch: string,
   ]);
   const leftIds = new Set(leftChain.map((entry) => entry.id));
   const commonAncestor = [...rightChain].reverse().find((entry) => leftIds.has(entry.id))?.id;
+  const [leftContext, rightContext, leftProjection, rightProjection] = await Promise.all([
+    engine.contextForCommit(leftHead), engine.contextForCommit(rightHead),
+    engine.projections.project(leftHead), engine.projections.project(rightHead),
+  ]);
   return {
+    comparison: compareOrigins(leftContext, rightContext, commonAncestor),
+    historicalDependencies: {
+      left: compareHistoricalOrigins(historicalImpact(leftContext, leftProjection), rightContext.initialWorld?.sharedPast ?? []),
+      right: compareHistoricalOrigins(historicalImpact(rightContext, rightProjection), leftContext.initialWorld?.sharedPast ?? []),
+    },
     left: { branch: leftBranch, head: leftHead },
     right: { branch: rightBranch, head: rightHead },
     ...(commonAncestor ? { commonAncestor } : {}),

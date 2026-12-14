@@ -192,9 +192,22 @@ export const openingCheckpointSchema = z
   .strict();
 export type OpeningCheckpoint = z.infer<typeof openingCheckpointSchema>;
 
+/** An origin exists before entry, independently of who later observes it. */
+export const historyPremiseSchema = z.object({
+  id: idSchema, evidenceIndex: z.number().int().nonnegative(),
+  reviewWhen: z.string().trim().min(1).max(500),
+  resolution: z.discriminatedUnion("basis", [
+    z.object({ basis: z.literal("unresolved") }).strict(),
+    z.object({ basis: z.literal("text"), alternativeId: idSchema }).strict(),
+    z.object({ basis: z.literal("assumption"), alternativeId: idSchema }).strict(),
+  ]),
+}).strict();
+export type HistoryPremise = z.infer<typeof historyPremiseSchema>;
+
 export const initialWorldSchema = z
   .object({
     version: z.literal(1),
+    sharedPast: z.array(historyPremiseSchema).optional(),
     /** Display-only, source-grounded orientation for an unread human player. */
     readerSetup: z.string().trim().min(1).max(2000).optional(),
     /** Structured presentation authority. It never becomes actor knowledge or branch state. */
@@ -209,7 +222,15 @@ export const initialWorldSchema = z
     checkpoint: openingCheckpointSchema.optional(),
     evidence: z.array(evidenceRefSchema).min(1),
   })
-  .strict();
+  .strict().superRefine((world, ctx) => {
+    const seen = new Set<string>();
+    for (const [i, premise] of (world.sharedPast ?? []).entries()) {
+      if (seen.has(premise.id) || !world.evidence[premise.evidenceIndex]) {
+        ctx.addIssue({ code: "custom", path: ["sharedPast", i], message: "Each historical origin has one interpretation and must cite opening evidence." });
+      }
+      seen.add(premise.id);
+    }
+  });
 export type InitialWorld = z.infer<typeof initialWorldSchema>;
 export type InitialWorldRevisionRef = { hash: string };
 
@@ -225,6 +246,15 @@ export function validateInitialWorldEvidenceAssertions(
   assertions: readonly EvidenceAssertion[],
 ): ValidationIssue[] {
   const entryIssues = [...remoteEntryEvidenceIssues(initial, assertions), ...bodilyStateEvidenceIssues(initial, assertions)];
+  for (const [i, premise] of (initial.sharedPast ?? []).entries()) {
+    const path = "/sharedPast/" + i + "/resolution";
+    const ref = initial.evidence[premise.evidenceIndex]?.span;
+    const matches = assertions.some(assertion => assertion.target.jsonPointer === path
+      && (premise.resolution.basis === "text" ? assertion.relation === "supports" && assertion.strength === "explicit"
+        : assertion.relation === "contextualizes")
+      && assertion.anchors.some(anchor => anchor.sourceId === ref?.sourceId && anchor.startByte === ref.startByte && anchor.endByte === ref.endByte));
+    if (!matches) entryIssues.push({ code: "HISTORY_PREMISE_EVIDENCE", message: "Historical alternatives need exact contextual evidence. Only explicit text can settle them.", path });
+  }
   if (!initial.readerContext && !initial.actorObservations?.length) return entryIssues;
   const supported = exactSupportPaths(assertions);
   const issues: ValidationIssue[] = [...entryIssues];

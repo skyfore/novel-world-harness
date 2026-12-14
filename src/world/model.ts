@@ -1720,6 +1720,7 @@ export type EventEffectsRef = z.infer<typeof eventEffectsRefSchema>;
 /** Scheduling is explicit book evidence. A single observed success has no implied repeat rule. */
 export const activityRuleSchema = z.object({
   startDay: z.number().finite().nonnegative(),
+  requiresPast: z.array(z.object({ originId: idSchema, alternativeId: idSchema }).strict()).max(32).optional(),
   repeat: z.object({
     everyDays: z.number().finite().positive(),
     missed: z.enum(["expire", "accumulate"]),
@@ -1744,6 +1745,7 @@ export type ActivityRule = z.infer<typeof activityRuleSchema>;
 
 /** Immutable provenance of a settled opportunity, calculated from its pre-commit history. */
 export const activityReceiptSchema = z.object({
+  origins: z.array(z.object({ originId: idSchema, basis: z.enum(["assumption", "text"]), alternativeId: idSchema }).strict()).optional(),
   templateId: idSchema, templateHash: objectHashSchema, occurrence: z.number().int().nonnegative(),
   dueDay: z.number().nonnegative(), triggerEventId: idSchema.optional(), responsibleId: idSchema.optional(),
   poolId: idSchema.optional(), poolPeriod: z.number().int().nonnegative().optional(),

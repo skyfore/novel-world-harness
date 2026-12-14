@@ -524,7 +524,7 @@ export class WorldRuntime {
       normTemplates: context.normTemplates ?? new Map(),
     });
     const parsedTemplates = possibilitySchema.array().max(MAX_CALLBACK_CANDIDATES).parse(structuredClone(rawTemplates));
-    const templates = [...scheduledPossibilities(parsedTemplates, projection, this.engine.controlledActorId), ...due.map(item => possibilitySchema.parse(item))];
+    const templates = [...scheduledPossibilities(parsedTemplates, projection, this.engine.controlledActorId, context.initialWorld?.sharedPast), ...due.map(item => possibilitySchema.parse(item))];
     const seen = new Set<string>();
     for (const template of templates) {
       if (seen.has(template.id)) throw new Error("Duplicate possibility id " + template.id + " in the current frontier");

@@ -210,7 +210,7 @@ function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
     throw new Error("Prepared bundle chapter split plan does not match its source identity.");
   }
   const snapshot = bundle.compilerSnapshot;
-  const activityErrors = activityIssues(bundle.canonical.possibilities);
+  const activityErrors = activityIssues(bundle.canonical.possibilities, bundle.canonical.initialWorld.sharedPast ?? []);
   if (activityErrors.length) throw new Error(activityErrors.map(issue => issue.message).join(", "));
   for (const review of snapshot.lifeReviews ?? []) {
     if (review.sourceId !== sourceId || review.sourceHash !== bundle.source.contentSha256

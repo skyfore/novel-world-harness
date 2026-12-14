@@ -1,3 +1,4 @@
+import type { HistoryPremise } from "./initial.js";
 import { deriveAdHocAction } from "./action-invocation.js";
 import { contentHash } from "./canonical.js";
 import type { WorldModelContext } from "./engine.js";
@@ -11,8 +12,9 @@ export const ACTIVITY_PREFIX = "scheduled-";
 type Schedule = Pick<WorldProjectionBundle, "history" | "state" | "knowledge">;
 type Occurrence = { template: PossibilityTemplate; id: string; receipt: ActivityReceipt };
 
-export function activityIssues(templates: readonly PossibilityTemplate[]): ValidationIssue[] {
+export function activityIssues(templates: readonly PossibilityTemplate[], sharedPast?: readonly HistoryPremise[]): ValidationIssue[] {
   const errors: ValidationIssue[] = [];
+  const knownOrigins = sharedPast && new Set(sharedPast.map(item => item.id));
   const pools = new Map<string, string>();
   const byId = new Map(templates.map(item => [item.id, item]));
   const downstream = new Map<string, string[]>(), required = new Map<string, number>();
@@ -21,6 +23,12 @@ export function activityIssues(templates: readonly PossibilityTemplate[]): Valid
     const fail = (message: string) => errors.push({ code: "ACTIVITY_INVALID", path: "possibility/" + item.id, message });
     if (item.id.startsWith(ACTIVITY_PREFIX)) fail("Reserved scheduled occurrence identifier.");
     if (!rule) continue;
+    const requiredOrigins = new Set<string>();
+    for (const { originId } of rule.requiresPast ?? []) {
+      if (knownOrigins && !knownOrigins.has(originId)) fail("Missing historical origin " + originId);
+      if (requiredOrigins.has(originId)) fail("An activity cannot select the same origin twice: " + originId);
+      requiredOrigins.add(originId);
+    }
     if (item.canonicalEventId || item.canonicalScaffold || ["canon-analogue", "actor-plan", "player-choice", "due-process"].includes(item.kind)
       || item.timeAdvance || item.candidateWindow || item.dueAtElapsedDays !== undefined || item.causalLinks?.length || item.causalParents.length) {
       fail("A scheduled activity uses its own due dates and receipt triggers, independent of canon and process clocks.");
@@ -82,7 +90,7 @@ function actorCanProceed(item: PossibilityTemplate, projection: Schedule) {
 }
 
 /** Rebuilt only from pinned rules and actual history. A fork inherits past allocations and never future reservations. */
-export function dueActivities(templates: readonly PossibilityTemplate[], projection: Schedule, controlledActorId?: string): Occurrence[] {
+export function dueActivities(templates: readonly PossibilityTemplate[], projection: Schedule, controlledActorId?: string, sharedPast: readonly HistoryPremise[] = []): Occurrence[] {
   if (!templates.some(item => item.activity)) return [];
   const issues = activityIssues(templates);
   if (issues.length) throw new Error(issues.map(issue => issue.message).join(", "));
@@ -99,11 +107,17 @@ export function dueActivities(templates: readonly PossibilityTemplate[], project
       used.set(key, (used.get(key) ?? 0) + 1);
     }
   }
+  const prior = new Map(sharedPast.map(premise => [premise.id, premise.resolution]));
   const ready: Occurrence[] = [];
   for (const template of templates) {
     const rule = template.activity;
     if (!rule || today < rule.startDay || (controlledActorId && template.sourceActorId === controlledActorId)) continue;
-    if (!actorCanProceed(template, projection)) continue;
+    const origins = (rule.requiresPast ?? []).flatMap(required => {
+      const resolution = prior.get(required.originId);
+      return resolution && resolution.basis !== "unresolved" && resolution.alternativeId === required.alternativeId
+        ? [{ ...required, basis: resolution.basis }] : [];
+    });
+    if (origins.length !== (rule.requiresPast?.length ?? 0) || !actorCanProceed(template, projection)) continue;
     if (rule.requiresPractice) {
       const { templateId, withinDays, count } = rule.requiresPractice;
       const nth = past.get(templateId)?.at(-count);
@@ -130,6 +144,7 @@ export function dueActivities(templates: readonly PossibilityTemplate[], project
     const receipt: ActivityReceipt = {
       templateId: template.id, templateHash: contentHash(template), occurrence, dueDay,
       skipped: occurrence - next,
+      ...(origins.length ? { origins } : {}),
       consecutiveAbsences: rule.pool?.renewDays ? Math.max(0, period - (last?.poolPeriod ?? (Math.floor(rule.startDay / rule.pool.renewDays) - 1)) - 1) : 0,
       ...(triggerEventId ? { triggerEventId } : {}),
       ...(rule.responsibleId ? { responsibleId: rule.responsibleId } : {}),
@@ -151,11 +166,11 @@ export function dueActivities(templates: readonly PossibilityTemplate[], project
   });
 }
 
-export function scheduledPossibilities(templates: readonly Possibility[], projection: Schedule, controlledActorId?: string): Possibility[] {
+export function scheduledPossibilities(templates: readonly Possibility[], projection: Schedule, controlledActorId?: string, sharedPast?: readonly HistoryPremise[]): Possibility[] {
   if (!templates.some(item => item.activity)) return [...templates];
   const sources = new Map(templates.map(item => [item.id, item]));
   const plain = templates.map(({ branchId, evaluatedAtCommit, ...template }) => template);
-  return [...templates.filter(item => !item.activity), ...dueActivities(plain, projection, controlledActorId)
+  return [...templates.filter(item => !item.activity), ...dueActivities(plain, projection, controlledActorId, sharedPast)
     .map(({ template, id }) => ({ ...sources.get(template.id)!, id }))];
 }
 
@@ -164,7 +179,7 @@ export function verifyScheduledProposal(proposal: EventProposal, context: WorldM
   const templates = context.possibilityTemplates ?? [];
   if (!proposal.possibilityId || (!proposal.possibilityId.startsWith(ACTIVITY_PREFIX)
     && !templates.some(item => item.activity && item.id === proposal.possibilityId))) return {};
-  const slot = dueActivities(templates, projection, controlledActorId).find(entry => entry.id === proposal.possibilityId);
+  const slot = dueActivities(templates, projection, controlledActorId, context.initialWorld?.sharedPast).find(entry => entry.id === proposal.possibilityId);
   if (slot && proposal.source === "background") {
     const t = slot.template;
     const action = t.action ?? (t.sourceActorId ? deriveAdHocAction({ kind: "act", description: t.title,

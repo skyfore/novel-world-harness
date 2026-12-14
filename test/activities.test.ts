@@ -5,6 +5,9 @@ import { afterEach, expect, it } from "vitest";
 import { createEvidenceFixture } from "./helpers/evidence.js";
 import { openWorkspaceWorld } from "../src/world/workspace-runtime.js";
 import { activityIssues, dueActivities } from "../src/world/activities.js";
+import { diffWorldBranches } from "../src/world/diff.js";
+import { compareHistoricalOrigins, historicalImpact } from "../src/world/history-impact.js";
+import { initialWorldSchema, validateInitialWorldEvidenceAssertions, type HistoryPremise } from "../src/world/initial.js";
 import { contentHash } from "../src/world/canonical.js";
 import { possibilityToProposal } from "../src/world/frontier.js";
 import { possibilityTemplateSchema } from "../src/world/possibility-model.js";
@@ -13,7 +16,7 @@ import type { ScopedWorldArtifacts } from "../src/world/context.js";
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true }); });
 
-async function setup() {
+async function setup(resolution?: HistoryPremise["resolution"]) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-activities-")); roots.push(root);
   const text = "两馆各有一名值事，每日只有一个装运名额，久未装运者优先，缺席不补。每批发出两天后到仓。";
   const fixture = await createEvidenceFixture(root, text);
@@ -39,6 +42,11 @@ async function setup() {
     spatialRelations: [], sceneOccurrences: [], eventFrames: [], actionSchemas: [], rules: [], goals: [], models: [], possibilities,
   };
   const revision = contentHash("everyday-work");
+  if (resolution) {
+    artifacts.initialWorld = initialWorldSchema.parse({ version: 1, evidence, delta: { version: 1, operations: [] },
+      sharedPast: [{ id: "dispatch-rights", evidenceIndex: 0, reviewWhen: "运单原件公开时复核", resolution }] });
+    possibilities[0]!.activity!.requiresPast = [{ originId: "dispatch-rights", alternativeId: "registered" }];
+  }
   const { engine, runtime } = await openWorkspaceWorld(root, undefined, { sourceId, preparedRevisionHash: revision, artifacts });
   const head = await engine.createBranch("main", "Main", { version: 1, operations: [
     ...["librarian", "clerk"].map(entityId => ({ op: "set" as const, entityId, field: "character.alive", value: true })),
@@ -89,6 +97,42 @@ it("shares a daily place, counts missed opportunities and delivers only actual d
   expect(late.history.find(({ event }) => event.activityReceipt?.templateId === "dispatch-b")?.event.activityReceipt)
     .toMatchObject({ occurrence: 10, skipped: 10, consecutiveAbsences: 10 });
   expect(late.state.values.arrived?.["artifact.quantity"]).toBe(1);
+});
+
+it("freezes a disputed right before a fork and traces a later contradiction through the delivered batch", async () => {
+  const { engine, runtime, head, work, advance } = await setup({ basis: "assumption", alternativeId: "registered" });
+  await runtime.forkBranch("main", head, "away", "away");
+  await work();
+  await advance(2);
+  const { newHead } = await work();
+  const context = await engine.contextForCommit(newHead);
+  const projection = await engine.projections.project(newHead, { fresh: true, useCheckpoints: false });
+  const first = projection.history[1]!.event, last = projection.history.find(e => e.event.activityReceipt?.templateId === "arrival")!.event;
+  expect(first.activityReceipt?.origins).toEqual([{ originId: "dispatch-rights", alternativeId: "registered", basis: "assumption" }]);
+  const history = historicalImpact(context, projection);
+  expect(history[0]).toMatchObject({ affectedEvents: 2, firstEventId: first.eventId, lastEventId: last.eventId,
+    lastEventByPerson: { librarian: first.eventId } });
+  const premise = context.initialWorld!.sharedPast![0]!;
+  expect(compareHistoricalOrigins(history, [{ ...premise, resolution: { basis: "text", alternativeId: "revoked" } }])[0])
+    .toMatchObject({ status: "different-past", affectedEvents: 2 });
+  expect(compareHistoricalOrigins(history, [{ ...premise, resolution: { basis: "text", alternativeId: "registered" } }])[0]?.status)
+    .toBe("confirmed-by-text");
+  expect(await engine.branches.readHead("main")).toBe(newHead);
+  const comparison = await diffWorldBranches(engine, "main", "away");
+  expect(comparison.comparison).toBe("shared-history");
+  expect(comparison.historicalDependencies.left[0]).toMatchObject({ status: "unchanged", affectedEvents: 2 });
+  expect(comparison.historicalDependencies.right[0]?.affectedEvents).toBe(0);
+});
+
+it("keeps an unsupported past unresolved, even when a shipment is otherwise possible", async () => {
+  const { engine, possibilities, head, work } = await setup({ basis: "unresolved" });
+  const initial = (await engine.contextForCommit(head)).initialWorld!;
+  expect(validateInitialWorldEvidenceAssertions(initial, []).map(issue => issue.code)).toContain("HISTORY_PREMISE_EVIDENCE");
+  expect(activityIssues(possibilities, []).map(issue => issue.message)).toContain("Missing historical origin dispatch-rights");
+  expect(initialWorldSchema.safeParse({ ...initial, sharedPast: [...initial.sharedPast!, ...initial.sharedPast!] }).success).toBe(false);
+  const projection = await engine.projections.project((await work()).newHead);
+  expect(projection.state.values.a?.["artifact.quantity"]).toBe(0);
+  expect(projection.state.values.b?.["artifact.quantity"]).toBe(1);
 });
 
 it("checks body, control, actual learning and shared capacity independent of names", async () => {

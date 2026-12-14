@@ -76,6 +76,7 @@ export async function createWorldBranch(
     goals: prepared.bundle.canonical.goals,
     models: prepared.bundle.canonical.models,
     possibilities: prepared.bundle.canonical.possibilities,
+    initialWorld: prepared.bundle.canonical.initialWorld,
     ...(prepared.bundle.canonical.timeline ? { timeline: prepared.bundle.canonical.timeline } : {}),
     ...(prepared.bundle.canonical.timeline && prepared.bundle.admission?.timelineHash === prepared.bundle.canonical.timeline.hash
       ? { canonHorizonIndex: prepared.bundle.admission.horizonIndex } : {}),

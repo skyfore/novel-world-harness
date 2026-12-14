@@ -62,6 +62,9 @@ export async function assessNovelClosure(root: string, bundle: PreparedNovelBund
   const support = assessSemanticSupport(bundle, quality?.supportReviews), scenes = buildSceneExecutionContracts(bundle, roster);
   issues.push(...support.issues, ...scenes.issues);
   const entryReady = issues.length === 0 && Boolean(playability && playability.majorTotal > 0 && playability.readyTotal === playability.majorTotal);
+  for (const premise of bundle.canonical.initialWorld.sharedPast ?? []) {
+    if (premise.resolution.basis === "assumption") issues.push({ code: "INTERPRETATION_NOT_TEXT", message: "An alternative history still depends on a premise: " + premise.id });
+  }
   const qualityIssues = roster ? validateNovelPlayQuality(quality, { sourceSha256: bundle.source.contentSha256, subjectSnapshotHash, roster, sourceBytes: snapshot.structure.sourceBytes, sourceUnits: snapshot.structure.baseUnitIds.length, engineVersion: WORLD_ENGINE_VERSION, schemaVersion: WORLD_SCHEMA_VERSION }) : [{ code: "NOVEL_ROSTER_REQUIRED", message: "Quality evaluation requires a frozen independent major roster" }];
   issues.push(...qualityIssues);
   // Entry probes establish deterministic operability, never semantic recall or 50-turn Pi behavior.

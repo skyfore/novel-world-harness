@@ -4,7 +4,7 @@
 
 **当前设计以 300 万字以上、仍在连载的网文为基本条件。** 选定版本和阅读范围后，可以在故事早期、中段或最新进展处考察不同角色的处境。新章可以改变我们对原著的理解，已经开始的玩家经历默认沿自己的历史继续。
 
-以下是产品设计及其依据。设计目标与已观察到的产品行为分别记录。目前还没有用一部真实的 300 万字以上连载完成全程评审。
+[长篇连载的实现与复核](./iteration/architecture-review/runtime-validation.zh-CN.md)记录如何限定阅读范围、核对可玩入口、追查分支后果，以及 338.1 万汉字的离线规模演练。目前还没有用一部真实的 300 万字以上连载完成全程评审。
 
 ## 当前设计
 
@@ -23,7 +23,6 @@
 | 连续追更时，一句早年补写怎样影响下一代，哪些改变能与已有经历共存 | [连载更新与玩家的独立历史](./iteration/novel-world-design/serial-updates.zh-CN.md) |
 | 怎样用原文和不同选择评价完整性、长期推进与连载衔接 | [长篇作品评审方案](./iteration/novel-world-design/long-form-evaluation.zh-CN.md) |
 | 主角离山后，十家如何分一席，落空的聘师如何改变课堂，传音术能否传下门派的本事 | [修行长篇《十年一席》](./iteration/novel-world-design/succession-walkthrough.zh-CN.md) |
-
 | 具体选择如何改变眼前十五分钟、十四年后的春议和下一代人的生活 | [长篇《万里灯河》](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md) · [短篇《晚潮》](./iteration/novel-world-design/walkthrough.zh-CN.md) |
 
 ## 设计依据与历史记录

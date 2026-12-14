@@ -1764,6 +1764,7 @@ export const committedEventSchema = z
     logicalTime: logicalTimeSchema,
     timeAdvance: timeAdvanceSchema.optional(),
     proposalId: idSchema.optional(),
+    proposalSource: eventProposalSchema.shape.source.optional(),
     title: z.string().min(1),
     actorObservations: z.array(actorEventObservationSchema).max(128).optional(),
     actorAffects: z.array(actorAffectSchema).max(128).optional(),

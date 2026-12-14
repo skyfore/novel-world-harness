@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActorModelStore, deterministicActorProposalSource, evaluateCharacterGoal, type ActorProposalCandidate, type CharacterGoal } from "../src/world/actors.js";
 import { WorldEngine, type WorldModelContext } from "../src/world/engine.js";
+import { actionSchemaSchema } from "../src/world/action-ontology.js";
 import type { Claim, Entity, EventProposal } from "../src/world/model.js";
 import { WorldRuntime, adjudicateActorCandidates } from "../src/world/runtime.js";
 import { DEFAULT_STATE_FIELDS, StateSchemaRegistry } from "../src/world/state.js";
@@ -172,6 +173,88 @@ describe("actor policy", () => {
     const result = await runtime.move({ branchId: "main", maxActorCandidates: 1, maxBackgroundCandidates: 0 });
     expect(result.newHead).toBe(learned.newHead);
     expect((await engine.projector.project(result.newHead)).values.alice?.["character.location"]).toBe("home");
+  });
+
+  it("lets distant workers cover local shortages without seeing a player's private decision", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-distant-"));
+    roots.push(root);
+    const workers = [["weaver", "cloth"], ["baker", "bread"]] as const;
+    const entities: Entity[] = ["traveller", "weaver", "baker", "town", "village", "cloth", "bread"].map((id, i) => ({
+      id, kind: i < 3 ? "character" : i < 5 ? "location" : "artifact", aliases: [], canonicalName: id, evidence: novelEvidence,
+    }));
+    const replenish = actionSchemaSchema.parse({
+      ontologyVersion: "action-schema-v1", id: "replenish", name: "Replenish stock", initiatorRoleId: "worker",
+      roles: [
+        { id: "worker", label: "Worker", allowedEntityKinds: ["character"], minCardinality: 1, maxCardinality: 1 },
+        { id: "stock", label: "Stock", allowedEntityKinds: ["artifact"], minCardinality: 1, maxCardinality: 1 },
+      ], parameters: [], preconditions: [
+        { op: "fact-gte", entity: { kind: "role", roleId: "worker" }, field: "character.wealth", value: 1 },
+        { op: "fact-equals", entity: { kind: "role", roleId: "stock" }, field: "artifact.owner", value: { source: "role", roleId: "worker" } },
+      ], stateEffects: [
+        { op: "adjust-number", entity: { kind: "role", roleId: "worker" }, field: "character.wealth", amount: -1 },
+        { op: "adjust-number", entity: { kind: "role", roleId: "stock" }, field: "artifact.quantity", amount: 1 },
+      ], effectEnvelope: { maxStateOperations: 2, allowedStateFields: ["character.wealth", "artifact.quantity"],
+        allowsKnowledge: false, allowsTimeAdvance: false, allowsSceneTransition: false },
+      induction: { kind: "domain-module", moduleId: "test-work", moduleVersion: "1" }, evidence: [],
+    });
+    const engine = new WorldEngine(root, { sourceId: "novel", entities: new Map(entities.map(e => [e.id, e])),
+      actionSchemas: new Map([[replenish.id, replenish]]),
+      rules: new Map(), stateSchema: new StateSchemaRegistry(DEFAULT_STATE_FIELDS) });
+    const store = new ActorModelStore(root);
+    const genesis = await engine.createBranch("main", "main", { version: 1, operations: [
+      { op: "set", entityId: "traveller", field: "character.alive", value: true },
+      { op: "set", entityId: "traveller", field: "character.location", value: "town" },
+      ...workers.flatMap(([actor, stock]) => [
+        { op: "set" as const, entityId: actor, field: "character.alive", value: true },
+        { op: "set" as const, entityId: actor, field: "character.location", value: "village" },
+        { op: "set" as const, entityId: actor, field: "character.wealth", value: 1 },
+        { op: "set" as const, entityId: stock, field: "artifact.owner", value: actor },
+        { op: "set" as const, entityId: stock, field: "artifact.quantity", value: 0 },
+      ]),
+    ] });
+    const player = await engine.commitProposal({ proposalId: "quiet", source: "player", actorId: "traveller",
+      title: "Make a private plan", branchId: "main", expectedParentCommit: genesis, participants: ["traveller"],
+      proposedTime: { kind: "unknown" }, preconditions: [], proposedDelta: { version: 1, operations: [
+        { op: "set", entityId: "traveller", field: "character.plan", value: "visit" },
+      ] }, evidence: [], causalParents: [] });
+    expect(player.report.accepted).toBe(true);
+    for (const [actor, stock] of workers) {
+      const goal: CharacterGoal = {
+        id: "supply-" + stock, actorId: actor, description: "Replace missing stock from local funds", priority: 0.5,
+        requiresKnowledge: [], evidence: novelEvidence,
+        activation: { afterCanonicalEventIds: [], preconditions: [{ op: "fact-lte", entityId: stock, field: "artifact.quantity", value: 0 }] },
+        completion: [{ op: "fact-gte", entityId: stock, field: "artifact.quantity", value: 1 }],
+        candidateAction: { title: "Make " + stock, participants: [actor, stock],
+          action: { lane: "schema-bound", schemaId: replenish.id, parameters: {}, roleBindings: [
+            { roleId: "worker", entityIds: [actor] }, { roleId: "stock", entityIds: [stock] },
+          ] },
+          preconditions: [{ op: "fact-gte", entityId: actor, field: "character.wealth", value: 1 }],
+          proposedDelta: { version: 1, operations: [
+            { op: "adjust-number", entityId: actor, field: "character.wealth", amount: -1 },
+            { op: "adjust-number", entityId: stock, field: "artifact.quantity", amount: 1 },
+          ] } },
+      };
+      await store.putGoal(goal);
+      await store.putGoal({ ...goal, id: "private-" + stock, priority: 1, activation: { afterCanonicalEventIds: [],
+        preconditions: [{ op: "fact-equals", entityId: "traveller", field: "character.plan", value: "visit" }] },
+        candidateAction: { ...goal.candidateAction!, title: "React to the secret" } });
+    }
+    const runtime = new WorldRuntime(engine, () => [], undefined, deterministicActorProposalSource(engine, store));
+    for (const count of [1, 1, 0]) {
+      const result = await runtime.move({ branchId: "main", maxActorCandidates: 1, maxBackgroundCandidates: 0 });
+      expect(result.committedEvents).toHaveLength(count);
+    }
+    const result = await engine.projections.project(await engine.branches.readHead("main"), { fresh: true });
+    expect(result.history.slice(1).map(({ event }) => event.proposalSource)).toEqual(["player", "actor", "actor"]);
+    for (const { event } of result.history.slice(2)) {
+      expect(event.causalParents).toEqual([]);
+      expect(event.participants).not.toContain("traveller");
+      expect(event.title).not.toContain("secret");
+    }
+    for (const [actor, stock] of workers) {
+      expect(result.state.values[actor]?.["character.wealth"]).toBe(0);
+      expect(result.state.values[stock]?.["artifact.quantity"]).toBe(1);
+    }
   });
 
   it("does not turn a model profile alone into a generic NPC reaction event", async () => {

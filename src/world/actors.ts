@@ -11,6 +11,8 @@ import { isCommunicatingKnowledgeSource } from "./knowledge-semantics.js";
 import { worldStorageRoot } from "./paths.js";
 import {
   actionInvocationSchema,
+  eventAvailableToActor,
+  type Predicate,
   evidenceRefSchema,
   eventProposalSchema,
   idSchema,
@@ -24,7 +26,7 @@ import {
   type StoryTime,
   type WorldState,
 } from "./model.js";
-import { evaluatePredicate, DEFAULT_STATE_FIELDS } from "./state.js";
+import { applyStateDelta, evaluatePredicate, DEFAULT_STATE_FIELDS } from "./state.js";
 import { identityConsumptionIssues } from "./identity-consumption.js";
 import type { WorldModelContext } from "./engine.js";
 import { committedHistory, experiencedCanonicalEvents, projectActorScene, realizedCanonicalEvents } from "./scene.js";
@@ -607,87 +609,32 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
     const belongsToActiveWorld = (evidence: Parameters<typeof evidenceBelongsExclusivelyToSource>[0]) => activeSourceId
       ? evidenceBelongsExclusivelyToSource(evidence, activeSourceId)
       : evidence.length === 0;
-    const latestPlayerEvent = [...history].reverse().find((entry) => entry.event.actorId);
-    if (!latestPlayerEvent?.event.actorId) {
-      const goals = (context.actorGoals ?? await actors.listGoals())
-        .filter((goal) => !excludedActorIds.has(goal.actorId) && belongsToActiveWorld(goal.evidence));
-      for (const goal of goals) {
-        const entity = context.entities.get(goal.actorId);
-        if (!entity || entity.kind !== "character") continue;
-        if (!belongsToActiveWorld(entity.evidence) || !belongsToActiveWorld(goal.evidence)) continue;
-        const actorHistory = history.filter((entry) => !entry.event.evidence.length
-          || belongsToActiveWorld(entry.event.evidence));
-        const realizedCanonicalEventIds = realizedCanonicalEvents(actorHistory);
-        const experiencedCanonicalEventIds = experiencedCanonicalEvents(actorHistory, goal.actorId, context.events);
-        for (const [actionIndex, action] of [goal.candidateAction, ...(goal.actionPatterns ?? [])].entries()) {
-          if (!action || !action.preconditions.every(predicate => evaluatePredicate(state, predicate)) || !actorActionHasMaterialEffect(action)) continue;
-          const view = await knowledge.view(goal.actorId, commitId);
-          const known = actionableKnowledgeClaimIds(view, activeSourceId);
-          if (!evaluateCharacterGoal(goal, { entities: context.entities, identityCatalog: context,
-            state,
-            knownClaimIds: known,
-            realizedCanonicalEventIds,
-            experiencedCanonicalEventIds,
-            storyTime: state.logicalTime.storyTime,
-          }).active || !goalSupportedInCurrentPhase(goal, actorHistory, goal.actorId)) continue;
-          const spokenUtterances = conditionalExpressionUtterances(goal, actionIndex, context, projection);
-          if (!spokenUtterances) continue;
-          const speechEnvelope = conditionalSpeechEnvelope(spokenUtterances, context, projection);
-          candidates.push({
-            goalId: goal.id,
-            priority: goal.priority,
-            candidateSource: "compiled-action",
-            coordination: normalizeActorCoordination(goal.actorId, action.coordination),
-            proposal: {
-              proposalId: `goal-${contentHash({ goalId: goal.id, actionIndex, branchId, commitId }).slice(0, 24)}`,
-              branchId,
-              expectedParentCommit: commitId,
-              source: "actor",
-              actorId: goal.actorId,
-              title: action.title,
-              ...(spokenUtterances.length ? { spokenUtterances } : {}),
-              participants: [...new Set([goal.actorId, ...(action.participants ?? []), ...(speechEnvelope?.participants ?? [])])],
-              participantPresence: speechEnvelope?.participantPresence ?? [{ entityId: goal.actorId, mode: "physical" }],
-              proposedTime: state.logicalTime.storyTime ?? { kind: "unknown" },
-              preconditions: action.preconditions,
-              proposedDelta: action.proposedDelta,
-              ...(action.proposedKnowledge ? { proposedKnowledge: action.proposedKnowledge } : {}),
-              ...copyActorOutcome(action),
-              ...(action.timeAdvance ? { timeAdvance: structuredClone(action.timeAdvance) } : {}),
-              ...(action.action ? { action: structuredClone(action.action) } : {}),
-              causalParents: [],
-              evidence: goal.evidence,
-              progress: {
-                version: 1,
-                channels: actorActionProgressChannels(action),
-                threadIds: [`goal-${goal.id}`],
-                noveltyKey: `standalone-goal:${goal.id}:${commitId}`,
-                outcome: "succeeded",
-              },
-            },
-          });
-        }
-      }
-      return selectExecutableActorCandidates(engine, candidates, maxActors, options.acceptCandidate);
-    }
-    const initiatingActorId = latestPlayerEvent.event.actorId;
-    const scene = await projectActorScene(engine, initiatingActorId, commitId, activeSourceId);
-    const localActors = new Set(scene.presentEntityIds);
-    const remoteResponders = new Set((latestPlayerEvent.event.spokenUtterances ?? []).filter(utterance => utterance.channelBinding).flatMap(utterance => utterance.addresseeIds));
-    localActors.delete(initiatingActorId);
-    if (!localActors.size && !remoteResponders.size) return candidates;
+    const actorHistory = history.filter(entry => !entry.event.evidence.length || belongsToActiveWorld(entry.event.evidence));
+    const realizedCanonicalEventIds = realizedCanonicalEvents(actorHistory);
+    const lastPlayer = [...actorHistory].reverse().find(({ event }) => event.actorId
+      && (event.proposalSource === "player" || (!event.proposalSource && event.actorId === engine.controlledActorId)))?.event;
+    const initiatingActorId = lastPlayer?.actorId;
+    const scene = initiatingActorId ? await projectActorScene(engine, initiatingActorId, commitId, activeSourceId) : undefined;
+    const localActors = new Set(scene?.presentEntityIds);
+    const remoteResponders = new Set((lastPlayer?.spokenUtterances ?? []).filter(line => line.channelBinding).flatMap(line => line.addresseeIds));
     const goals = (context.actorGoals ?? await actors.listGoals())
-      .filter((goal) => !excludedActorIds.has(goal.actorId) && belongsToActiveWorld(goal.evidence));
+      .filter(goal => goal.actorId !== initiatingActorId && !excludedActorIds.has(goal.actorId) && belongsToActiveWorld(goal.evidence));
+    const knowledgeByActor = new Map<string, ReadonlySet<string>>();
     for (const goal of goals) {
       const entity = context.entities.get(goal.actorId);
-      if (!entity || entity.kind !== "character" || !localActors.has(goal.actorId) && !remoteResponders.has(goal.actorId)) continue;
-      if (!belongsToActiveWorld(entity.evidence) || !belongsToActiveWorld(goal.evidence)) continue;
-      const actorHistory = history.filter((entry) => !entry.event.evidence.length
-        || belongsToActiveWorld(entry.event.evidence));
-      const realizedCanonicalEventIds = realizedCanonicalEvents(actorHistory);
+      if (!entity || entity.kind !== "character" || !belongsToActiveWorld(entity.evidence)) continue;
+      const remote = Boolean(initiatingActorId && !localActors.has(goal.actorId) && !remoteResponders.has(goal.actorId));
+      const responseTo = !remote && lastPlayer && eventAvailableToActor(lastPlayer, goal.actorId) ? lastPlayer.eventId : undefined;
+      const actions = [goal.candidateAction, ...(goal.actionPatterns ?? [])].map(action =>
+        action && action.preconditions.every(p => evaluatePredicate(state, p)) && actorActionHasMaterialEffect(action)
+          && (!remote || independentWork(goal, action, state, context)) ? action : undefined);
+      if (!actions.some(Boolean)) continue;
       const experiencedCanonicalEventIds = experiencedCanonicalEvents(actorHistory, goal.actorId, context.events);
-      const view = await knowledge.view(goal.actorId, commitId);
-      const known = actionableKnowledgeClaimIds(view, activeSourceId);
+      let known = knowledgeByActor.get(goal.actorId);
+      if (!known) {
+        known = actionableKnowledgeClaimIds(await knowledge.view(goal.actorId, commitId), activeSourceId);
+        knowledgeByActor.set(goal.actorId, known);
+      }
       const activation = evaluateCharacterGoal(goal, { entities: context.entities, identityCatalog: context,
         state,
         knownClaimIds: known,
@@ -696,23 +643,23 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
         storyTime: state.logicalTime.storyTime,
       });
       if (!activation.active || !goalSupportedInCurrentPhase(goal, actorHistory, goal.actorId)) continue;
-      for (const [actionIndex, action] of [goal.candidateAction, ...(goal.actionPatterns ?? [])].entries()) {
-        if (!action || !action.preconditions.every(predicate => evaluatePredicate(state, predicate))
-          || !actorActionIsLocal(action, goal.actorId, initiatingActorId, localActors, state, context.entities)
-          || !actorActionHasMaterialEffect(action)) continue;
+      for (const [actionIndex, action] of actions.entries()) {
+        if (!action) continue;
+        const reacting = initiatingActorId && !remote;
+        if (reacting && !actorActionIsLocal(action, goal.actorId, initiatingActorId, localActors, state, context.entities)) continue;
         const spokenUtterances = conditionalExpressionUtterances(goal, actionIndex, context, projection);
         if (!spokenUtterances) continue;
         const speechEnvelope = conditionalSpeechEnvelope(spokenUtterances, context, projection);
-        if (!localActors.has(goal.actorId) && !speechEnvelope) continue;
-        const actionParticipants = action.participants ?? goal.targetIds ?? [initiatingActorId];
+        if (reacting && !localActors.has(goal.actorId) && !speechEnvelope) continue;
+        const actionParticipants = action.participants ?? (reacting ? goal.targetIds ?? (responseTo ? [initiatingActorId] : []) : []);
         const participants = [...new Set([goal.actorId, ...actionParticipants])]
-          .filter((participantId) => participantId === goal.actorId || localActors.has(participantId) || participantId === initiatingActorId);
+          .filter(id => !reacting || id === goal.actorId || localActors.has(id) || id === initiatingActorId);
         const proposalId = `goal-${contentHash({ goalId: goal.id, actionIndex, branchId, commitId }).slice(0, 24)}`;
         const progress: NarrativeProgress = {
           version: 1,
           channels: actorActionProgressChannels(action),
           threadIds: [`goal-${goal.id}`],
-          noveltyKey: `actor-goal:${goal.id}:${latestPlayerEvent.event.eventId}`,
+          noveltyKey: responseTo ? "actor-goal:" + goal.id + ":" + responseTo : "standalone-goal:" + goal.id + ":" + commitId,
           outcome: "succeeded",
         };
         candidates.push({
@@ -729,9 +676,9 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
             title: action.title,
             ...(spokenUtterances.length ? { spokenUtterances } : {}),
             participants: [...new Set([...participants, ...(speechEnvelope?.participants ?? [])])],
-            participantPresence: speechEnvelope?.participantPresence ?? participants
+            participantPresence: speechEnvelope?.participantPresence ?? (reacting ? participants
               .filter((participantId) => context.entities.get(participantId)?.kind === "character")
-              .map((entityId) => ({ entityId, mode: "physical" as const })),
+              .map((entityId) => ({ entityId, mode: "physical" as const })) : [{ entityId: goal.actorId, mode: "physical" }]),
             proposedTime: state.logicalTime.storyTime ?? { kind: "unknown" },
             preconditions: action.preconditions,
             proposedDelta: action.proposedDelta,
@@ -739,13 +686,13 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
             ...copyActorOutcome(action),
             ...(action.timeAdvance ? { timeAdvance: structuredClone(action.timeAdvance) } : {}),
             ...(action.action ? { action: structuredClone(action.action) } : {}),
-            causalRelations: [{
-              fromEventId: latestPlayerEvent.event.eventId,
-              type: "causes",
-              operationality: "contributory",
-              description: "Compiled actor response to the latest perceived actor event",
-            }],
-            causalParents: [latestPlayerEvent.event.eventId],
+            ...(responseTo ? { causalRelations: [{
+              fromEventId: responseTo,
+              type: "causes" as const,
+              operationality: "contributory" as const,
+              description: "Response to a player event involving this actor",
+            }] } : {}),
+            causalParents: responseTo ? [responseTo] : [],
             evidence: goal.evidence,
             progress,
           },
@@ -754,6 +701,40 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
     }
     return selectExecutableActorCandidates(engine, candidates, maxActors, options.acceptCandidate);
   };
+}
+
+/** A distant local need can drive work without turning a player's unrelated act into its cause.
+ * Communication, joint work and repeated production need their own channel, process or activity. */
+function independentWork(goal: CharacterGoal, action: z.infer<typeof goalActionSchema>, state: WorldState, context: WorldModelContext) {
+  const actor = goal.actorId, location = state.values[actor]?.["character.location"];
+  if (state.values[actor]?.["character.alive"] !== true || typeof location !== "string"
+    || !action.proposedDelta.operations.length || action.expressionCandidates?.length || action.proposedKnowledge?.operations.length
+    || hasActorOutcome(action) || action.timeAdvance || action.coordination
+    || goal.activation?.afterCanonicalEventIds.length || !goal.completion?.length) return false;
+  const local = (id: string) => id === actor || id === location || (state.values[id]?.["artifact.owner"] === actor
+    && (state.values[id]?.["artifact.location"] === undefined || state.values[id]?.["artifact.location"] === location));
+  const observable = (predicate: Predicate): boolean => {
+    if (predicate.op === "any" || predicate.op === "all") return predicate.items.every(observable);
+    if (predicate.op === "not") return observable(predicate.item);
+    if (!("entityId" in predicate) || !local(predicate.entityId)) return false;
+    const visibility = context.stateSchema.get(predicate.field).visibility;
+    return visibility === "public" || (predicate.entityId === actor && visibility === "self")
+      || (predicate.entityId !== location && visibility === "owner");
+  };
+  if (![...(goal.targetIds ?? []), ...(action.participants ?? [])].every(local)
+    || !actorActionIsLocal(action, actor, actor, new Set(), state, context.entities)
+    || action.proposedDelta.operations.some(op => !("entityId" in op) || !local(op.entityId))
+    || (action.action?.lane === "schema-bound" && (action.action.channelBinding
+      || action.action.roleBindings.some(binding => !binding.entityIds.every(local))))
+    || (action.action?.lane === "ad-hoc" && action.action.footprint.reads.some(read => !local(read.entityId)))) return false;
+  try {
+    if (![...(goal.activation?.preconditions ?? []), ...action.preconditions, ...goal.completion, ...(goal.expiry ?? [])].every(observable)) return false;
+    const after = applyStateDelta(state, action.proposedDelta, context.stateSchema, context.entities, context.rules);
+    return goal.completion.every(predicate => evaluatePredicate(after, predicate));
+  } catch {
+    // Invalid or unregistered operations cannot confer authority to act off scene.
+    return false;
+  }
 }
 
 export function actorActionHasMaterialEffect(action: z.infer<typeof goalActionSchema>): boolean {

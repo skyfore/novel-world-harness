@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createEvidenceFixture } from "./helpers/evidence.js";
+import { probeEntryDriver } from "../src/compiler/entry-driver-probe.js";
 import { openWorkspaceWorld } from "../src/world/workspace-runtime.js";
 import { activityIssues, dueActivities } from "../src/world/activities.js";
 import { diffWorldBranches } from "../src/world/diff.js";
@@ -153,12 +154,32 @@ it("keeps an unsupported past unresolved, even when a shipment is otherwise poss
 it("checks body, control, actual learning and shared capacity independent of names", async () => {
   const { engine, possibilities, head } = await setup();
   const projection = await engine.projections.project(head);
+  const absentSeal = structuredClone(projection.state);
+  absentSeal.values.seal!["artifact.custodian"] = "clerk";
+  expect(dueActivities(possibilities, { ...projection, state: absentSeal }).map(o => o.template.id)).toEqual(["dispatch-b"]);
   expect(dueActivities(possibilities, projection, "librarian").map(o => o.template.id)).toEqual(["dispatch-b"]);
   const rules = structuredClone(possibilities);
   rules[0]!.activity!.requiresKnowledge = ["letter"];
   expect(dueActivities(rules, projection).map(o => o.template.id)).toEqual(["dispatch-b"]);
   rules[1]!.activity!.pool!.capacity = 2;
   expect(activityIssues(rules).map(e => e.message)).toContain("Conflicting capacity, renewal or allocation for pool boat");
+});
+
+it("uses the same controlled actor for entry probes and live allocation, without erasing old shipments", async () => {
+  const { engine, head, work, advance } = await setup();
+  const probe = async (at: string, branchId: string) => probeEntryDriver(engine, engine.workspaceRoot, {
+    head: at, actorId: "librarian", branchId, sourceId: (await engine.contextForCommit(at)).sourceId!,
+    entryCutHash: contentHash(at), subjectSnapshotHash: contentHash("everyday-work"),
+  });
+  const witness = await probe(head, "main");
+  expect(witness.events.map(({ event }) => event.activityReceipt?.templateId)).toEqual(["dispatch-b"]);
+  expect(await engine.branches.readHead("main")).toBe(head);
+  await work();
+  await advance(2);
+  const after = await engine.branches.readHead("main");
+  const context = await engine.contextForCommit(after);
+  const offers = dueActivities(context.possibilityTemplates!, await engine.projections.project(after), "librarian");
+  expect(offers.find(offer => offer.template.id === "arrival")?.receipt.triggerEventId).toBeDefined();
 });
 
 it("distinguishes accumulated work from expired seats and requires witnessed practice for subsequent work", async () => {

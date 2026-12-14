@@ -38,7 +38,10 @@ export function activityIssues(templates: readonly PossibilityTemplate[], shared
     if ((rule.instruments.length || rule.requiresKnowledge.length || rule.requiresPractice) && !item.sourceActorId) {
       fail("Tools, practice and knowledge must be bound to the acting body.");
     }
-    if (item.sourceActorId && !item.participants.includes(item.sourceActorId)) fail("The acting body must participate.");
+    if (item.sourceActorId && (!item.participants.includes(item.sourceActorId)
+      || !item.participantPresence?.some(p => p.entityId === item.sourceActorId && p.mode === "physical"))) {
+      fail("The acting body must be physically present for a scheduled task.");
+    }
     if (rule.observations.some(observation => !item.participants.includes(observation.actorId)
       || !item.participantPresence?.some(p => p.entityId === observation.actorId && p.mode === "physical"))) {
       fail("Activity observations require a physically present participant. Use delivery for remote reports.");
@@ -82,7 +85,12 @@ function actorCanProceed(item: PossibilityTemplate, projection: Schedule) {
   const actor = item.sourceActorId, rule = item.activity!, values = projection.state.values;
   if (actor) {
     if (values[actor]?.["character.alive"] !== true) return false;
-    if (!rule.instruments.every(id => values[id]?.["artifact.owner"] === actor)) return false;
+    if (!rule.instruments.every(id => {
+      const tool = values[id];
+      return tool?.["artifact.owner"] === actor
+        && (tool["artifact.custodian"] === undefined || tool["artifact.custodian"] === actor)
+        && (tool["artifact.location"] === undefined || tool["artifact.location"] === values[actor]?.["character.location"]);
+    })) return false;
     if (!rule.requiresKnowledge.every(id => {
       const fact = projection.knowledge.actors[actor]?.[id];
       return fact?.status === "knows" && fact.reception?.understood !== false;

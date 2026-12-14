@@ -153,7 +153,7 @@ export const worldStage: StageDefinition = {
   prompt(ctx, view, scope, previous) {
     const report = measureView(view, { startByte: 0, endByte: ctx.limit });
     return [
-      "Look for distant workers with their own local needs. A self-directed goal needs a visible trigger, a completion condition, and an affordable action using the actor’s own resources. Keep repeated production in a separately evidenced process. For personal changes require what the actor experienced or learned, never another character’s private state.",
+      "Look for distant workers with their own local needs. A self-directed goal needs a visible trigger, a completion condition, and an affordable schema-bound action using the actor’s own resources. Keep repeated production in a separately evidenced process. Bind every scheduled sourceActorId to physical participantPresence. For personal changes require what the actor experienced or learned, never another character’s private state.",
       `World modelling, ${scope.title}. Answer every work item with an artifact (propose_artifacts) or a reviewed conclusion (record_dispositions). Cite source with {unit,text}; use search_source and read_units to find evidence. Only what the text states: "not stated" is a correct answer when the text is silent. Then call finish_scope.`,
       "Base actions speak / move / observe / give / take exist as host domain modules (base-action-*); propose source mechanisms only for capabilities the text states (source-statement induction, one cited statement) or shows repeatedly (source-pattern, at least two supporting events).",
       previous ? `Previous attempt failed: ${previous.checks.filter((check) => !check.passed).map((check) => `${check.id}: ${check.detail}`).join("; ")}` : "",

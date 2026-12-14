@@ -31,6 +31,7 @@ export function historicalImpact(context: WorldModelContext, projection: Pick<Wo
   const templates = new Map(context.possibilityTemplates?.map(item => [item.id, item]));
   const events = new Map<string, Set<string>>(), state = new Map<string, Set<string>>();
   const knowledge = new Map<string, Set<string>>();
+  const completed = new Map<string, string[]>();
   for (const { event, delta, knowledgeDelta } of projection.history) {
     const receipt = event.activityReceipt;
     const inherited = new Set(receipt?.origins?.map(origin => origin.originId));
@@ -41,7 +42,16 @@ export function historicalImpact(context: WorldModelContext, projection: Pick<Wo
     for (const predicate of [...(template?.preconditions ?? []), ...(template?.blockers ?? []), ...(template?.expiry ?? [])]) {
       for (const address of addresses(predicate)) inherit(state.get(address));
     }
-    for (const instrument of template?.activity?.instruments ?? []) inherit(state.get(instrument + "/artifact.owner"));
+    for (const instrument of template?.activity?.instruments ?? []) {
+      for (const field of ["artifact.owner", "artifact.custodian", "artifact.location"]) inherit(state.get(instrument + "/" + field));
+    }
+    const practice = template?.activity?.requiresPractice;
+    if (practice) for (const eventId of completed.get(practice.templateId)?.slice(-practice.count) ?? []) inherit(events.get(eventId));
+    if (receipt) {
+      const recorded = completed.get(receipt.templateId) ?? [];
+      recorded.push(event.eventId);
+      completed.set(receipt.templateId, recorded);
+    }
     for (const claim of template?.activity?.requiresKnowledge ?? []) inherit(knowledge.get(event.actorId + "/" + claim));
     if (event.action?.lane === "ad-hoc") for (const read of event.action.footprint.reads) inherit(state.get(read.entityId + "/" + read.field));
     const people = new Set(event.participants);

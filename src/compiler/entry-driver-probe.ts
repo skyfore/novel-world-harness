@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ActorAlternativeBudgetError, ActorModelStore, deterministicActorProposalSource } from "../world/actors.js";
 import { contentHash } from "../world/canonical.js";
-import type { WorldEngine } from "../world/engine.js";
+import { WorldEngine } from "../world/engine.js";
 import { AUTONOMOUS_BACKGROUND_KINDS, committedEventSchema, idSchema, stateDeltaSchema, knowledgeDeltaSchema, branchSemanticDeltaSchema, processDeltaSchema, normDeltaSchema, type Possibility } from "../world/model.js";
 import { validateCommittedProgress } from "../world/progress.js";
 import { WorldRuntime, type MoveResult } from "../world/runtime.js";
@@ -28,7 +28,9 @@ export function entryDriverWitnessIssues(witness: EntryDriverWitness | undefined
   for (const { hash: eventHash, event, effects } of witness.events) {
     if (contentHash(event) !== eventHash) issues.push("ENTRY_DRIVER_EVENT_HASH_MISMATCH");
     if (!event.progressCertificate.channels.length) issues.push("ENTRY_DRIVER_NO_MATERIAL_PROGRESS");
-    if (witness.lane === "actor" && (!event.actorId || event.actorId === scope.actorId)) issues.push("ENTRY_DRIVER_PLAYER_ACTION");
+    if ((witness.lane === "actor" && !event.actorId) || event.actorId === scope.actorId || event.proposalSource === "player") {
+      issues.push("ENTRY_DRIVER_PLAYER_ACTION");
+    }
     if ((witness.lane === "background") !== Boolean(event.possibilityId)) issues.push("ENTRY_DRIVER_LANE_MISMATCH");
     if (event.realizesCanonicalEventIds?.length || event.canonicalAdaptation) issues.push("ENTRY_DRIVER_CANON_REPLAY");
     // Due domain modules use module provenance rather than novel EvidenceRefs.
@@ -47,16 +49,19 @@ export function entryDriverWitnessIssues(witness: EntryDriverWitness | undefined
 }
 
 /** A bounded operability probe on isolated forks. Never synthesizes a player action or advances a canon scheduler. */
-export async function probeEntryDriver(engine: WorldEngine, scratch: string, input: {
+export async function probeEntryDriver(entryEngine: WorldEngine, scratch: string, input: {
   branchId: string; head: string; actorId: string; sourceId: string; subjectSnapshotHash: string; entryCutHash: string;
 }): Promise<EntryDriverWitness> {
+  // The live turn and this probe must agree on who owns a decision, including pool contention.
+  const engine = new WorldEngine(entryEngine.workspaceRoot, await entryEngine.contextForCommit(input.head), undefined, input.actorId);
   const actorSource = deterministicActorProposalSource(engine, new ActorModelStore(scratch), { excludedActorIds: new Set([input.actorId]) });
   const allowed = (possibility: Pick<Possibility, "kind" | "canonicalEventId" | "sourceActorId">) =>
     !possibility.canonicalEventId && possibility.kind !== "canon-analogue" && possibility.kind !== "player-choice"
     && (possibility.sourceActorId !== input.actorId || possibility.kind === "due-process");
   const runtime = new WorldRuntime(engine, async ({ branchId, commitId }) => {
     const context = await engine.contextForCommit(commitId);
-    return (context.possibilityTemplates ?? []).filter(allowed)
+    // Retain upstream templates so a controlled actor's past receipts can still lead to deliveries.
+    return (context.possibilityTemplates ?? []).filter(template => template.activity || allowed(template))
       .filter(template => template.evidence.length && template.evidence.every(ref => ref.span.sourceId === input.sourceId))
       .map(template => ({ ...template, branchId, evaluatedAtCommit: commitId }));
   }, undefined, async request => (await actorSource(request)).filter(candidate => candidate.proposal.actorId !== input.actorId));

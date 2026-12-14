@@ -54,7 +54,6 @@ const zhCN: Record<string, string> = {
   "Play opens when a character has a verified starting scene.": "至少一名角色的入场场景通过验证后即可游玩。",
   "Starting scene": "入场场景",
   "Scene": "场景",
-  "Event": "事件",
   "Verified starting scenes available": "已有通过验证的入场场景",
   "No verified starting scene": "暂无通过验证的入场场景",
   "Verify a starting scene, a player action and an independent world change.": "验证入场场景、角色可执行的行动和世界能自主发生的变化。",

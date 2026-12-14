@@ -1,7 +1,9 @@
+import { canonEventAgents } from "./actor-control.js";
+export { canonEventAgents } from "./actor-control.js";
 import { canonPositionFor, expandTimelineAliases, type CanonTimeline } from "./canon-timeline.js";
 import type { WorldEngine } from "./engine.js";
 import { possibilityToProposal, type Frontier } from "./frontier.js";
-import { eventAvailableToActor, type CanonicalEvent, type CommitId, type EventParticipation } from "./model.js";
+import { eventAvailableToActor, type CanonicalEvent, type CommitId } from "./model.js";
 import { branchCanonResolution } from "./read-horizon.js";
 
 /** Who a canonical beat belongs to, from the current player's point of view. */
@@ -34,19 +36,9 @@ export type CanonStepResult = {
 
 export const DEFAULT_CANON_STEP_POLICY = { budget: 3, waitBudget: 8, worldBeatBudget: 1, patience: 3 } as const;
 
-/** Agents of a canonical event: the schema-bound initiator, else typed agent participations. */
-export function canonEventAgents(event: CanonicalEvent, participations: readonly EventParticipation[], initiatorRoles: ReadonlyMap<string, string> = new Map()): string[] {
-  if (event.action?.lane === "schema-bound") {
-    const role = initiatorRoles.get(event.action.schemaId);
-    const initiator = event.action.roleBindings.find((binding) => binding.roleId === role)?.entityIds ?? [];
-    if (initiator.length) return [...initiator];
-  }
-  return [...new Set(participations.filter((item) => item.eventId === event.id && item.role === "agent").map((item) => item.entityId))].sort();
-}
-
 export function classifyCanonBeat(event: CanonicalEvent, actorId: string, agents: readonly string[]): CanonBeatKind {
-  if (!eventAvailableToActor(event, actorId)) return "offscreen";
   if (agents.includes(actorId)) return "player";
+  if (!eventAvailableToActor(event, actorId)) return "offscreen";
   return agents.length ? "world" : "unattributed";
 }
 

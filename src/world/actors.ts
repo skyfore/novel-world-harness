@@ -584,6 +584,7 @@ export type DeterministicActorProposalOptions = {
 
 export function deterministicActorProposalSource(engine: WorldEngine, actors: ActorModelStore, options: DeterministicActorProposalOptions = {}): ActorProposalSource {
   const excludedActorIds = new Set(options.excludedActorIds ?? []);
+  if (engine.controlledActorId) excludedActorIds.add(engine.controlledActorId);
   const knowledge = new KnowledgeProjector(engine);
   return async ({ branchId, commitId, maxActors }) => {
     const candidates: ActorProposalCandidate[] = [];

@@ -19,6 +19,8 @@ export type WorkspaceWorld = {
 };
 
 export type WorkspaceWorldOpenOptions = {
+  /** Bound by the host for one player turn, including every autonomous response. */
+  controlledActorId?: string;
   sourceId?: string;
   preparedRevisionHash?: string;
   artifacts?: ScopedWorldArtifacts;
@@ -36,7 +38,7 @@ export async function openWorkspaceWorld(
 ): Promise<WorkspaceWorld> {
   await WorkspaceStore.create(workspaceRoot);
   const { context, contexts } = await loadWorldContext(workspaceRoot, options);
-  const engine = new WorldEngine(workspaceRoot, context, (snapshotHash) => contexts.load(snapshotHash));
+  const engine = new WorldEngine(workspaceRoot, context, (snapshotHash) => contexts.load(snapshotHash), options.controlledActorId);
   const actorModels = new ActorModelStore(workspaceRoot);
   const possibilityTemplates = new PossibilityTemplateStore(workspaceRoot);
   const possibilitySource: PossibilitySource = async ({ branchId, commitId }) => {

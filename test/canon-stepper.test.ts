@@ -20,7 +20,7 @@ type Fixture = Awaited<ReturnType<typeof setup>>;
  * e2 hero acts (player beat), e3 villain alone (offscreen), e4 villain alone but
  * it needs e2 to have happened (necessary cause).
  */
-async function setup(options: { friendElsewhere?: boolean } = {}) {
+async function setup(options: { friendElsewhere?: boolean; controlledActorId?: string } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-canon-stepper-")); roots.push(root);
   const lines = ["Opening.", "Villain schemes.", "Friend greets Hero.", "Hero decides.", "Villain travels.", "Villain answers Hero."];
   const fixture = await createEvidenceFixture(root, lines.join("\n") + "\n");
@@ -49,7 +49,7 @@ async function setup(options: { friendElsewhere?: boolean } = {}) {
     timeline: buildCanonTimeline({ sourceId, events, relations }),
   };
   const revision = contentHash("stepper");
-  const world = await openWorkspaceWorld(root, undefined, { sourceId, preparedRevisionHash: revision, artifacts });
+  const world = await openWorkspaceWorld(root, undefined, { sourceId, preparedRevisionHash: revision, artifacts, controlledActorId: options.controlledActorId });
   const head = await world.engine.createBranch("main", "Main", { version: 1, operations: [...at("hero", "hall"), ...at("friend", options.friendElsewhere ? "tower" : "hall"), ...at("villain", "tower")] },
     undefined, sourceId, revision, opening, {}, { entryActorId: "hero", participantPresence: [{ entityId: "hero", mode: "physical" }] });
   return { ...world, head, events };
@@ -68,6 +68,19 @@ async function playerTurn(fixture: Fixture, head: string, plan: string, extra: o
 }
 
 describe("canon stepper", () => {
+  it("blocks a background commitment by the controlled actor even if the proposal omits actorId", async () => {
+    const fixture = await setup({ controlledActorId: "hero" });
+    const response = await step(fixture, fixture.head);
+    expect(response.committed).toEqual(["e0", "e1"]);
+    const result = await fixture.engine.commitProposal({
+      proposalId: "bypass", branchId: "main", expectedParentCommit: response.newHead, source: "canon-candidate",
+      possibilityId: "canon-e2", title: "Hero decides.", participants: ["hero"], proposedTime: { kind: "unknown" },
+      proposedDelta: { version: 1, operations: [] }, preconditions: [], causalParents: [], evidence: fixture.events[2]!.evidence,
+    });
+    expect(result.report.errors.map(error => error.code)).toContain("PLAYER_AUTHORIZATION_REQUIRED");
+    expect(await fixture.engine.branches.readHead("main")).toBe(response.newHead);
+  });
+
   it("classifies beats from the player's point of view", ({ expect: e }) => {
     const base = { title: "x", storyTime: { kind: "unknown" as const }, preconditions: [], observedOutcome: { version: 1 as const, operations: [] }, evidence: [], causalParents: [], confidence: 1 };
     e(classifyCanonBeat({ ...base, id: "a", participants: ["villain"] }, "hero", ["villain"])).toBe("offscreen");

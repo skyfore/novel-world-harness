@@ -390,6 +390,7 @@ async function performPlayTurnInternal(options: PerformPlayTurnOptions, move?: P
     throw new Error("advanceActors must be an integer between 0 and 10");
   }
   const { engine, runtime } = await openWorkspaceWorld(options.root, undefined, {
+    controlledActorId: options.actorId,
     ...(options.actorReasoner ? { actorReasoner: options.actorReasoner } : {}),
     ...(options.maxActorModelCallsPerRefresh !== undefined
       ? { maxActorModelCallsPerRefresh: options.maxActorModelCallsPerRefresh }

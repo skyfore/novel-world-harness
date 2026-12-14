@@ -108,6 +108,7 @@ describe("Pi player action context request", () => {
             intent: {
               kind: "act",
               summary: "走到陈雯雯面前并和她说话",
+              authorization: { kind: "immediate" },
               controlledAct: {
                 eventTitle: "路明非向眼前的人开口",
                 actorObservation: "你走到眼前的人面前并开口。",

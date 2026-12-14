@@ -166,6 +166,18 @@ export const playerControlledActSchema = z.object({
 }).strict();
 export type PlayerControlledAct = z.infer<typeof playerControlledActSchema>;
 
+// A condition concerns the actor's access to a signal. The interpreter has
+// no authority to choose a branch by consulting a hidden state predicate.
+const authorizationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("immediate") }).strict(),
+  z.object({ kind: z.literal("unresolved") }).strict(),
+  z.object({
+    kind: z.literal("witnessed"),
+    condition: z.string().trim().min(1).max(500),
+    signal: z.string().trim().min(1).max(2_000),
+  }).strict(),
+]);
+
 /**
  * Language-neutral semantic intent proposed by the interpreter. `summary` is
  * explanatory data for another model, never an authority-bearing world fact.
@@ -178,6 +190,7 @@ export const playerIntentSchema = z
     kind: z.enum(["act", "observe", "reflect", "wait"]),
     summary: z.string().trim().min(1).max(1_000),
     controlledAct: playerControlledActSchema.optional(),
+    authorization: authorizationSchema.optional(),
     desiredEffect: z.string().trim().min(1).max(1_000).optional(),
     targets: z.array(playerIntentTargetSchema).max(32).default([]),
     sceneTransition: playerIntentSceneTransitionSchema.optional(),
@@ -217,6 +230,7 @@ const playerControlledActModelSchema = z.discriminatedUnion("interactionMode", [
 export const playerActionModelCandidateSchema = playerActionCandidateSchema.extend({
   intent: playerIntentSchema.extend({
     controlledAct: playerControlledActModelSchema,
+    authorization: authorizationSchema,
   }).strict(),
 }).strict();
 
@@ -1704,6 +1718,13 @@ export class PlayerTurnService {
       }
 
       const candidate = normalizeStructuredPlayerCandidate(parsedOutput.data, authority.intent);
+      const authorization = candidate.intent?.authorization;
+      if (authorization?.kind === "unresolved" || (authorization?.kind === "witnessed"
+        && (!input.utterance.includes(authorization.condition)
+          || !contextBefore.recentVisibleEvents.some(event => event.summary === authorization.signal)))) {
+        return reject("scope", [issue("PLAYER_SIGNAL_REQUIRED",
+          "你现在还不能确认这个条件。可以先查证，或直接说明此刻要做的事。", "intent.authorization")]);
+      }
       const scopeIssues = validatePlayerActionScope(candidate, contextBefore, authorizedKnowledgeClaimIds);
       if (scopeIssues.length) {
         const need = attempt === 1 ? runtimeContextNeedForIssues("translation", input.utterance, scopeIssues) : undefined;

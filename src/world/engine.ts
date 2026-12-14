@@ -1,3 +1,4 @@
+import { takesPlayerChoice } from "./actor-control.js";
 import type { CanonTimeline } from "./canon-timeline.js";
 import type { VoiceIndex } from "./voice-references.js";
 import { committedTextDeliveries } from "./text-delivery.js";
@@ -485,7 +486,7 @@ export class WorldEngine {
   readonly projector: WorldProjector;
   readonly context: ResolvedWorldModelContext;
   private readonly contextCache = new Map<ObjectHash, ResolvedWorldModelContext>();
-  constructor(workspaceRoot: string, context: WorldModelContext, private readonly contextResolver?: WorldContextResolver) {
+  constructor(workspaceRoot: string, context: WorldModelContext, private readonly contextResolver?: WorldContextResolver, readonly controlledActorId?: string) {
     this.workspaceRoot = workspaceRoot;
     this.objects = new WorldObjectStore(this.workspaceRoot);
     this.branches = new BranchStore(this.workspaceRoot);
@@ -794,6 +795,11 @@ export class WorldEngine {
       const recoveries = incapacityRecoveries(context.eventExecutions?.values() ?? [], realizedForCapacity, projection.processes, context.processTemplates ?? new Map(), parsed.action);
       if (recoveries.length) parsed = eventProposalSchema.parse({ ...parsed, proposedProcesses: { version: 1, operations: [...(parsed.proposedProcesses?.operations ?? []), ...recoveries.filter(operation => !(parsed.proposedProcesses?.operations ?? []).some(existing => contentHash(existing) === contentHash(operation)))] } });
     } catch (error) { recoveryErrors.push({ code: "PROCESS_RECOVERY_UNRESOLVED", message: String(error), path: "proposedProcesses" }); }
+    if (this.controlledActorId && (parsed.source === "player"
+      ? parsed.actorId !== this.controlledActorId
+      : takesPlayerChoice(parsed, this.controlledActorId, context))) {
+      recoveryErrors.push({ code: "PLAYER_AUTHORIZATION_REQUIRED", message: "Only the active player may choose this act.", path: "actorId" });
+    }
     const causalRelationProposals = normalizedCausalRelationProposals(parsed, projection);
     const causalRelationErrors = validateBranchCausalRelationProposals(
       causalRelationProposals,

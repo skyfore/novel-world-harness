@@ -222,6 +222,7 @@ export function modelActorProposalSource(
     const activeGoals: Array<{ goal: RuntimeActorGoal; knownClaimIds: ReadonlySet<string> }> = [];
     for (const goal of [...canonicalGoals, ...branchGoals]
       .sort((left, right) => right.priority - left.priority || left.id.localeCompare(right.id))) {
+      if (goal.actorId === engine.controlledActorId) continue;
       const entity = context.entities.get(goal.actorId);
       if (!entity || entity.kind !== "character" || !belongsToActiveWorld(entity.evidence)) continue;
       let rawActor = knowledgeByActor.get(goal.actorId);

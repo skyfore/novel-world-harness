@@ -1,3 +1,4 @@
+import { eventAgents, takesPlayerChoice } from "./actor-control.js";
 import { withPlayModelBudget } from "../runtime/play-model-budget.js";
 import { activeGoalPressures } from "./goal-pressure.js";
 import { z } from "zod";
@@ -565,7 +566,11 @@ export class WorldRuntime {
       && (Boolean(entry.possibility.canonicalEventId) || entry.possibility.kind === "player-choice")
       && Boolean(proposal.actorId && entry.possibility.participants.includes(proposal.actorId)),
     );
-    const matching = eligible.filter((entry) => effectsEquivalent(proposal, entry.possibility));
+    const context = await this.engine.contextForCommit(proposal.expectedParentCommit);
+    const matching = eligible.filter(({ possibility }) => {
+      const agents = possibility.canonicalEventId ? eventAgents(context, possibility.canonicalEventId) : [];
+      return (!agents.length || agents.includes(proposal.actorId!)) && effectsEquivalent(proposal, possibility);
+    });
     const supersedesCanonicalEventIds = eligible
       .filter((entry) => Boolean(entry.possibility.canonicalEventId) && deltasConflict(proposal.proposedDelta, entry.possibility.proposedDelta))
       .map((entry) => entry.possibility.canonicalEventId!)
@@ -635,6 +640,10 @@ export class WorldRuntime {
           || entry.possibility.timeAdvance,
         ),
       )
+      .filter(entry => {
+        const proposal = possibilityToProposal(entry);
+        return proposal && !takesPlayerChoice(proposal, input.actorId, context);
+      })
       .slice(0, MAX_PLAYER_WORLD_RESPONSES);
     if (!offered.length) {
       return {
@@ -768,6 +777,10 @@ export class WorldRuntime {
     for (const entry of candidates) {
       const scaffold = entry.possibility;
       const canonicalEventId = scaffold.canonicalEventId!;
+      if (eventAgents(context, canonicalEventId).includes(input.actorId)) {
+        excludedCanonicalPossibilityIds.add(scaffold.id);
+        continue;
+      }
       const directCanonicalId = `canon-${canonicalEventId}`;
       const traceBase = { scaffoldPossibilityId: scaffold.id, canonicalEventId };
       if (possibilityHistory.supersededIds.has(directCanonicalId)) {

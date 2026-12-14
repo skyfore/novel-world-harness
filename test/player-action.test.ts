@@ -29,6 +29,27 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
+describe("conditional player instructions", () => {
+  it("stops both a hidden condition and an invented observation before any adjudication", async () => {
+    const { engine } = await fixture();
+    const previousHead = await engine.branches.readHead("main");
+    let consultations = 0;
+    for (const authorization of [
+      { kind: "unresolved" as const },
+      { kind: "witnessed" as const, condition: "姐姐已经签了", signal: "你看见了她的签名。" },
+    ]) {
+      const service = new PlayerTurnService(engine, input => {
+        const candidate = deterministicPlayerIntentCandidate("wait", input);
+        return { ...candidate, intent: { ...candidate.intent, authorization } };
+      }, undefined, undefined, undefined, () => { consultations++; throw new Error("should not consult world truth"); });
+      const result = await service.turn({ branchId: "main", actorId: "hero", utterance: "如果姐姐已经签了我就现在录，否则等邮差。" });
+      expect(result.issues.map(issue => issue.code)).toEqual(["PLAYER_SIGNAL_REQUIRED"]);
+      expect(result.newHead).toBe(previousHead);
+    }
+    expect(consultations).toBe(0);
+  });
+});
+
 describe("runtime context consultation", () => {
   it("preserves an explicit translation data gap, consults once, and retries before one commit", async () => {
     const { engine } = await fixture();
@@ -1541,6 +1562,7 @@ describe("player action capture tool", () => {
       ...candidate,
       intent: {
         ...candidate.intent!,
+        authorization: { kind: "immediate" as const },
         controlledAct: {
           ...candidate.intent!.controlledAct!,
           interactionMode: "none" as const,
@@ -1638,6 +1660,7 @@ describe("player action capture tool", () => {
       ...moveToCamp(),
       intent: {
         ...moveToCamp().intent!,
+        authorization: { kind: "immediate" as const },
         controlledAct: {
           ...moveToCamp().intent!.controlledAct!,
           interactionMode: "none" as const,

@@ -91,7 +91,7 @@ test.afterAll(async () => {
   else process.env.NWH_HOME = previousNwhHome;
 });
 
-test("blocks uncertified publication and verifies browser continuation with an internal engine fixture", async ({ page }) => {
+test("blocks entry without a verified scene and preserves existing browser continuations", async ({ page }) => {
   const browserDiagnostics: string[] = [];
   page.on("console", (message) => browserDiagnostics.push(message.text()));
   page.on("pageerror", (error) => browserDiagnostics.push(error.message));
@@ -126,7 +126,8 @@ test("blocks uncertified publication and verifies browser continuation with an i
   await expect(page.getByText("1 pending", { exact: true })).toBeVisible();
   await expect(page.getByText(/proposal-hero-/).first()).toBeVisible();
   await page.getByRole("button", { name: "Validate and accept" }).click();
-  await expect(page.getByText("New play certification incomplete", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("No verified starting scene", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Verify a starting scene, a player action and an independent world change.", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Create world instance" })).toBeDisabled();
   await captureSurface(page, "compiler.png");
 
@@ -293,7 +294,8 @@ test("opens LLM response traces in a side drawer", async ({ page }) => {
   await page.getByRole("button", { name: "Compile all remaining" }).click();
   await expect(page.getByText("Review proposals", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Validate and accept" }).click();
-  await expect(page.getByText("New play certification incomplete", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("No verified starting scene", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Verify a starting scene, a player action and an independent world change.", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Create world instance" })).toBeDisabled();
 
   const continuation = await seedBrowserContinuation(sourceId, "trace-drawer");
@@ -468,7 +470,7 @@ test("filters the library and navigates the workspace with keyboard search on de
   expect(errors).toEqual([]);
 });
 
-/** Internal test setup only: production fresh creation remains behind the unmodified certificate gate. */
+/** Internal test setup only: fresh creation requires a verified character and scene. */
 async function seedBrowserContinuation(sourceId: string, branchId: string): Promise<string> {
   const { engine } = await openWorkspaceWorld(workspaceRoot, undefined, { sourceId });
   const initial = (await new InitialWorldStore(workspaceRoot).get())!;

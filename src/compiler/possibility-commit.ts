@@ -88,6 +88,12 @@ export class PossibilityCommitService {
       ));
     }
 
+    if (template.activity) {
+      const rule = template.activity;
+      if (rule.responsibleId && !entityMap.has(rule.responsibleId)) errors.push(issue("UNKNOWN_RESPONSIBLE", "Unknown duty holder", "activity.responsibleId"));
+      for (const tool of rule.instruments) if (entityMap.get(tool)?.kind !== "artifact") errors.push(issue("UNKNOWN_INSTRUMENT", "Unknown activity instrument", "activity.instruments"));
+      for (const claim of rule.requiresKnowledge) if (!claimIds.has(claim)) errors.push(issue("UNKNOWN_SIGNAL", "Unknown activity signal", "activity.requiresKnowledge"));
+    }
     for (const participant of template.participants) {
       if (!entityMap.has(participant)) errors.push(issue("UNKNOWN_PARTICIPANT", `Possibility ${template.id} references unknown participant ${participant}`, "participants"));
     }

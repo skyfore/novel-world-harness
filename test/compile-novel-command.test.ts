@@ -117,7 +117,7 @@ it("inspects and continues version 2 blocked receipts containing retired recover
   expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual(legacy);
   await compileNovelCommand({ root, sourceId: source.id, phase: "source", onProgress: quiet });
   expect(JSON.parse(await fs.readFile(file, "utf8")).history).toEqual([receipt, expect.objectContaining({ phase: "source", status: "completed" })]);
-  expect(await nextCompilationPhase(root, source.id)).toBe("census");
+  expect(await nextCompilationPhase(root, source.id)).toBe("life");
   await fs.writeFile(file, JSON.stringify({ ...run, history: [{ ...receipt, unrelated: true }] }));
   await expect(store.read(source.id)).rejects.toThrow("unrelated");
 });

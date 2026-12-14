@@ -1,3 +1,4 @@
+import { scheduledPossibilities } from "./activities.js";
 import { eventAgents, takesPlayerChoice } from "./actor-control.js";
 import { withPlayModelBudget } from "../runtime/play-model-budget.js";
 import { activeGoalPressures } from "./goal-pressure.js";
@@ -522,10 +523,13 @@ export class WorldRuntime {
       processTemplates: context.processTemplates ?? new Map(),
       normTemplates: context.normTemplates ?? new Map(),
     });
-    const templates = possibilitySchema.array().max(MAX_CALLBACK_CANDIDATES)
-      .parse(structuredClone([...rawTemplates, ...due]));
-    const duplicateId = templates.find((template, index) => templates.findIndex((candidate) => candidate.id === template.id) !== index)?.id;
-    if (duplicateId) throw new Error(`Duplicate possibility id ${duplicateId} in the current frontier`);
+    const parsedTemplates = possibilitySchema.array().max(MAX_CALLBACK_CANDIDATES).parse(structuredClone(rawTemplates));
+    const templates = [...scheduledPossibilities(parsedTemplates, projection, this.engine.controlledActorId), ...due.map(item => possibilitySchema.parse(item))];
+    const seen = new Set<string>();
+    for (const template of templates) {
+      if (seen.has(template.id)) throw new Error("Duplicate possibility id " + template.id + " in the current frontier");
+      seen.add(template.id);
+    }
     const history = await this.possibilityHistory(head);
     const canon = context.timeline ? canonProgress(context.timeline, history) : undefined;
     const frontier = buildFrontier(branchId, head, state, templates, {
@@ -629,7 +633,7 @@ export class WorldRuntime {
     const offered = frontier.evaluated
       .filter((entry) =>
         entry.status === "eligible"
-        && !entry.possibility.canonicalScaffold
+        && !entry.possibility.canonicalScaffold && !entry.possibility.activity
         && entry.possibility.participants.includes(input.actorId)
         && entry.possibility.kind !== "player-choice"
         && entry.possibility.kind !== "actor-plan"

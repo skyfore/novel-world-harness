@@ -520,12 +520,14 @@ async function performPlayTurnInternal(options: PerformPlayTurnOptions, move?: P
     const divergedFromCanonThisTurn = Boolean(result.proposal?.supersedesCanonicalEventIds?.length);
     // On a frozen timeline the canon stepper advances canon in order; the
     // background lane only carries non-canonical autonomous developments.
-    const timelineWorld = Boolean((await engine.contextForCommit(result.newHead)).timeline);
+    const afterAction = await engine.contextForCommit(result.newHead);
+    const timelineWorld = Boolean(afterAction.timeline);
+    const scheduledWorld = afterAction.possibilityTemplates?.some(item => item.activity);
     // Legacy worlds: a newly committed contradiction of an eligible canonical
     // event grants exactly one progression slot; old divergence alone never
     // advances an ordinary turn.
-    const effectiveAdvanceBackground = explicitWait
-      ? 1
+    const effectiveAdvanceBackground = scheduledWorld && options.advanceBackground === undefined
+      ? 1 : explicitWait ? 1
       : timelineWorld ? advanceBackground : Math.max(advanceBackground, divergedFromCanonThisTurn ? 1 : 0);
     let directNpcAttempts = 0;
     if (options.npcResponseReasoner && result.candidate && result.eventHash) {

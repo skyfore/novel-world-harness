@@ -34,7 +34,7 @@ it("lists admitted cuts and starts fresh play at a later admitted cut while old 
     const roles = await play.listSourceRoles(fixture.source.id);
     const hero = roles.roles.find((role) => role.actorId === "hero")!;
     const opening = await play.startFreshPlay({ sourceId: fixture.source.id, preparedRevisionHash: admitted.bundleHash!, actorId: "hero", entryCutHash: hero.entryCutHash!, clientRequestId: "hero-opening" });
-    expect((await new BranchStore(root).read(opening.instance.branchId)).entryCutId).toBeUndefined();
+    expect((await new BranchStore(root).read(opening.instance.branchId)).entryCutId).toBe(listing.cuts.find(cut => cut.beforeEventId === "letter")!.cutId);
     await expect(createWorldBranch(root, "direct", undefined, fixture.source.id, cacheRoot, "later", undefined, undefined, { entryCutId: "f".repeat(64) })).rejects.toThrow("CUT_NOT_ADMITTED");
     await expect(createWorldBranch(root, "anonymous", undefined, fixture.source.id, cacheRoot, undefined, undefined, undefined, { entryCutId: late.cutId })).rejects.toThrow("ENTRY_CUT_REQUIRES_ACTOR");
   }

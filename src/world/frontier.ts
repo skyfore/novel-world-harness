@@ -465,6 +465,7 @@ export function possibilityToProposal(entry: EvaluatedPossibility, actorId?: str
     source: possibility.kind === "canon-analogue" ? "canon-candidate" : actorId ? "actor" : "background",
     ...(actorId ? { actorId } : possibility.sourceActorId ? { actorId: possibility.sourceActorId } : {}),
     title: possibility.title,
+    ...(possibility.activity?.observations.length ? { actorObservations: possibility.activity.observations } : {}),
     participants: possibility.participants,
     ...(possibility.participantPresence ? { participantPresence: structuredClone(possibility.participantPresence) } : {}),
     proposedTime: possibility.candidateWindow ?? { kind: "unknown" },

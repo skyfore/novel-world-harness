@@ -19,10 +19,10 @@ it("advances canon after the player's turn in a frozen-timeline world and replay
   expect(outcome.result.accepted).toBe(true);
   expect(outcome.canonStepError).toBeUndefined();
   // The courier's letter and Later's arrival are offscreen for Hero and happen on their own;
-  // Hero's unattributed reading is left to the world-response channel and is passed.
-  expect(outcome.canonStep).toMatchObject({ committed: ["letter", "later-arrives"], position: 3, stoppedAt: "exhausted" });
+  // Hero's unattributed reading is still unresolved and keeps the reading horizon at that letter.
+  expect(outcome.canonStep).toMatchObject({ committed: ["letter", "later-arrives"], position: 1, stoppedAt: "idle" });
   expect(outcome.canonStepEvents.map((event) => event.canonicalEventId)).toEqual(["letter", "later-arrives"]);
-  expect(outcome.canonStatus).toEqual({ status: "exhausted", position: 3, total: 3, horizonIndex: 3, diverged: false });
+  expect(outcome.canonStatus).toEqual({ status: "following", position: 1, total: 3, horizonIndex: 3, diverged: false });
   const { engine } = await openWorkspaceWorld(workspace.root);
   const cold = await engine.projections.project(outcome.finalHead, { fresh: true, useCheckpoints: false });
   expect(cold.history.flatMap((entry) => entry.event.realizesCanonicalEventIds ?? [])).toEqual(expect.arrayContaining(["letter", "later-arrives"]));

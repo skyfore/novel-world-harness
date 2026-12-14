@@ -1717,6 +1717,40 @@ export const eventEffectsRefSchema = z.object({
 }).strict();
 export type EventEffectsRef = z.infer<typeof eventEffectsRefSchema>;
 
+/** Scheduling is explicit book evidence. A single observed success has no implied repeat rule. */
+export const activityRuleSchema = z.object({
+  startDay: z.number().finite().nonnegative(),
+  repeat: z.object({
+    everyDays: z.number().finite().positive(),
+    missed: z.enum(["expire", "accumulate"]),
+    occurrences: z.number().int().positive().optional(),
+  }).strict().optional(),
+  // Each receipt releases one downstream action after its own delay.
+  after: z.object({ templateId: idSchema, delayDays: z.number().finite().nonnegative() }).strict().optional(),
+  // A capacity resets only at an explicit pool boundary. Otherwise it is a finite stock.
+  pool: z.object({ id: idSchema, capacity: z.number().int().positive(), renewDays: z.number().finite().positive().optional(),
+    allocation: z.enum(["priority", "longest-absent"]) }).strict().optional(),
+  priority: z.number().int().default(0),
+  responsibleId: idSchema.optional(),
+  instruments: z.array(idSchema).max(16).default([]),
+  requiresKnowledge: z.array(idSchema).max(32).default([]),
+  requiresPractice: z.object({
+    templateId: idSchema, count: z.number().int().positive(),
+    withinDays: z.number().finite().positive().optional(),
+  }).strict().optional(),
+  observations: z.array(actorEventObservationSchema).max(16).default([]),
+}).strict().refine(value => !(value.repeat && value.after), "A receipt-triggered action follows each delivery, not a second clock.");
+export type ActivityRule = z.infer<typeof activityRuleSchema>;
+
+/** Immutable provenance of a settled opportunity, calculated from its pre-commit history. */
+export const activityReceiptSchema = z.object({
+  templateId: idSchema, templateHash: objectHashSchema, occurrence: z.number().int().nonnegative(),
+  dueDay: z.number().nonnegative(), triggerEventId: idSchema.optional(), responsibleId: idSchema.optional(),
+  poolId: idSchema.optional(), poolPeriod: z.number().int().nonnegative().optional(),
+  skipped: z.number().int().nonnegative(), consecutiveAbsences: z.number().int().nonnegative(),
+}).strict();
+export type ActivityReceipt = z.infer<typeof activityReceiptSchema>;
+
 export const committedEventSchema = z
   .object({
     version: z.literal(2),
@@ -1743,6 +1777,7 @@ export const committedEventSchema = z
     supersedesCanonicalEventIds: z.array(idSchema).optional(),
     realizesCanonicalEventIds: z.array(idSchema).optional(),
     possibilityId: idSchema.optional(),
+    activityReceipt: activityReceiptSchema.optional(),
     canonicalAdaptation: canonicalAdaptationSchema.optional(),
     action: actionInvocationSchema.optional(),
     actorId: idSchema.optional(),
@@ -1893,6 +1928,7 @@ export const possibilityBaseSchema = z
     branchId: idSchema,
     evaluatedAtCommit: idSchema,
     kind: possibilityKindSchema,
+    activity: activityRuleSchema.optional(),
     title: z.string().min(1),
     candidateWindow: storyTimeSchema.optional(),
     timeAdvance: timeAdvanceSchema.optional(),

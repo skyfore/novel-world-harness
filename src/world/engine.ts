@@ -1,3 +1,4 @@
+import { verifyScheduledProposal } from "./activities.js";
 import { takesPlayerChoice } from "./actor-control.js";
 import type { CanonTimeline } from "./canon-timeline.js";
 import type { VoiceIndex } from "./voice-references.js";
@@ -789,6 +790,8 @@ export class WorldEngine {
     const onsets = incapacityOnsets(context.semanticEffects?.values() ?? [], realizedForCapacity, context.processTemplates ?? new Map());
     if (onsets.length) parsed = eventProposalSchema.parse({ ...parsed, proposedProcesses: { version: 1, operations: [...(parsed.proposedProcesses?.operations ?? []), ...onsets.filter(onset => onset.op !== "start-process" || !(parsed.proposedProcesses?.operations ?? []).some(operation => operation.op === "start-process" && operation.process.templateId === onset.process.templateId && contentHash(operation.process.ownerBindings) === contentHash(onset.process.ownerBindings)))] } });
     const recoveryErrors: ValidationIssue[] = [];
+    const scheduled = verifyScheduledProposal(parsed, context, projection, this.controlledActorId);
+    if (scheduled.error) recoveryErrors.push(scheduled.error);
     recoveryErrors.push(...validateAgencyUse(parsed, parsed.proposedDelta, context, projection.processes, projection.knowledge));
     recoveryErrors.push(...validateConditionalUtterances(parsed, context, projection));
     try {
@@ -801,6 +804,10 @@ export class WorldEngine {
       recoveryErrors.push({ code: "PLAYER_AUTHORIZATION_REQUIRED", message: "Only the active player may choose this act.", path: "actorId" });
     }
     const causalRelationProposals = normalizedCausalRelationProposals(parsed, projection);
+    if (scheduled.receipt?.triggerEventId) {
+      causalRelationProposals.push({ fromEventId: scheduled.receipt.triggerEventId, type: "enables",
+        operationality: "necessary", description: "Delivery requires an actual prior occurrence" });
+    }
     const causalRelationErrors = validateBranchCausalRelationProposals(
       causalRelationProposals,
       parsed,
@@ -1220,6 +1227,7 @@ export class WorldEngine {
       effects,
       supersedesCanonicalEventIds: parsed.supersedesCanonicalEventIds,
       possibilityId: parsed.possibilityId,
+      ...(scheduled.receipt ? { activityReceipt: scheduled.receipt } : {}),
       canonicalAdaptation: parsed.canonicalAdaptation,
       realizesCanonicalEventIds,
       progress: parsed.progress,
@@ -1260,6 +1268,7 @@ export class WorldEngine {
       ...(parsed.supersedesCanonicalEventIds ? { supersedesCanonicalEventIds: parsed.supersedesCanonicalEventIds } : {}),
       ...(realizesCanonicalEventIds.length ? { realizesCanonicalEventIds } : {}),
       ...(parsed.possibilityId ? { possibilityId: parsed.possibilityId } : {}),
+      ...(scheduled.receipt ? { activityReceipt: scheduled.receipt } : {}),
       ...(parsed.canonicalAdaptation ? { canonicalAdaptation: structuredClone(parsed.canonicalAdaptation) } : {}),
       ...(parsed.action ? { action: structuredClone(parsed.action) } : {}),
       ...(parsed.progress ? { progress: parsed.progress } : {}),

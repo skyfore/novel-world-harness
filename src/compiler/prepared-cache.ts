@@ -1,3 +1,4 @@
+import { activityIssues } from "../world/activities.js";
 import { readingBytes } from "./publication.js";
 import { entryArtifactEvidenceIssues } from "../world/entry-agency.js";
 import { validateIncapacityEvidence } from "../world/process-capacity.js";
@@ -209,6 +210,8 @@ function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
     throw new Error("Prepared bundle chapter split plan does not match its source identity.");
   }
   const snapshot = bundle.compilerSnapshot;
+  const activityErrors = activityIssues(bundle.canonical.possibilities);
+  if (activityErrors.length) throw new Error(activityErrors.map(issue => issue.message).join(", "));
   for (const review of snapshot.lifeReviews ?? []) {
     if (review.sourceId !== sourceId || review.sourceHash !== bundle.source.contentSha256
       || review.startByte >= review.endByte || review.endByte > (bundle.source.compiledThroughByte ?? snapshot.structure.sourceBytes)

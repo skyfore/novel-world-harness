@@ -24,6 +24,8 @@
 
 ## 设计依据与历史记录
 
+[第二轮架构评审 · 千章之后，哪些事情能由世界自己决定？](./iteration/architecture-review/long-form-followup-review.zh-CN.md)逐项复核 `5c667f2` 的八处修订，另查真实文本的章节重叠、同一过去的重试、长期授权和跨代机缘。评审结论与当前设计分开保留。
+
 [三百万字长篇连载方案架构评审](./iteration/architecture-review/long-form-design-review.zh-CN.md)记录了本轮修订的起点。受评方案保留在提交 `d1fe385`。上方各专题已经吸收评审意见，原评审保留当时的判断，便于对照。
 
 [《龙族1》专题评审](./iteration/architecture-review/README.zh-CN.md)从原文的入学选择、两次授权和尾声追查哪些差异会改变后续。它包含情节透露。[实现证据附录](./iteration/architecture-review/implementation-evidence.zh-CN.md)记录当时在指定版本观察到的问题和小规模实验的边界。

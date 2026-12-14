@@ -1,3 +1,4 @@
+import { missingLifeDependencies } from "./life-dependencies.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -39,6 +40,17 @@ export function preparedSubjectHash(bundle: Pick<PreparedNovelBundle, "version" 
     compilerFingerprint: bundle.compilerFingerprint ?? null, segmenterVersion: bundle.segmenterVersion, batchIds: [...bundle.batchIds].sort(), chapterSplitPlan: bundle.chapterSplitPlan ?? null });
 }
 
+function certificationGaps(bundle: PreparedNovelBundle) {
+  const issues = missingLifeDependencies(bundle).map(entry => entry.issue);
+  if (bundle.source.compiledThroughByte !== undefined && bundle.source.compiledThroughByte < bundle.compilerSnapshot.structure.sourceBytes) {
+    issues.push({ code: "SOURCE_PREFIX_ONLY", message: "Full novel assessment requires the complete source." });
+  }
+  for (const premise of bundle.canonical.initialWorld.sharedPast ?? []) {
+    if (premise.resolution.basis === "assumption") issues.push({ code: "INTERPRETATION_NOT_TEXT", message: "An alternative history still depends on a premise: " + premise.id });
+  }
+  return issues;
+}
+
 /** Readiness is derived from current frozen inputs. This inspection cannot publish or create a public play session. */
 export async function assessNovelClosure(root: string, bundle: PreparedNovelBundle,
   retainedInputIssues: NovelClosureAssessment["issues"] = []): Promise<NovelClosureAssessment> {
@@ -62,14 +74,12 @@ export async function assessNovelClosure(root: string, bundle: PreparedNovelBund
   const support = assessSemanticSupport(bundle, quality?.supportReviews), scenes = buildSceneExecutionContracts(bundle, roster);
   issues.push(...support.issues, ...scenes.issues);
   const entryReady = issues.length === 0 && Boolean(playability && playability.majorTotal > 0 && playability.readyTotal === playability.majorTotal);
-  for (const premise of bundle.canonical.initialWorld.sharedPast ?? []) {
-    if (premise.resolution.basis === "assumption") issues.push({ code: "INTERPRETATION_NOT_TEXT", message: "An alternative history still depends on a premise: " + premise.id });
-  }
+  issues.push(...certificationGaps(bundle));
   const qualityIssues = roster ? validateNovelPlayQuality(quality, { sourceSha256: bundle.source.contentSha256, subjectSnapshotHash, roster, sourceBytes: snapshot.structure.sourceBytes, sourceUnits: snapshot.structure.baseUnitIds.length, engineVersion: WORLD_ENGINE_VERSION, schemaVersion: WORLD_SCHEMA_VERSION }) : [{ code: "NOVEL_ROSTER_REQUIRED", message: "Quality evaluation requires a frozen independent major roster" }];
   issues.push(...qualityIssues);
   // Entry probes establish deterministic operability, never semantic recall or 50-turn Pi behavior.
   const assessment = novelClosureAssessmentSchema.parse({ version: 1, sourceId: bundle.source.id, sourceSha256: bundle.source.contentSha256, subjectSnapshotHash,
-    engineVersion: WORLD_ENGINE_VERSION, schemaVersion: WORLD_SCHEMA_VERSION, closure, roster, playability, entryReady, fullNovelReady: entryReady && qualityIssues.length === 0, quality, supportAssessments: support.assessments, sceneContracts: scenes.contracts,
+    engineVersion: WORLD_ENGINE_VERSION, schemaVersion: WORLD_SCHEMA_VERSION, closure, roster, playability, entryReady, fullNovelReady: entryReady && issues.length === 0, quality, supportAssessments: support.assessments, sceneContracts: scenes.contracts,
     // Every attributable issue names its closure node so admission can block only dependent cuts.
     issues: [...new Map(attributeIssues(issues, issueAttributionCatalog(bundle)).map((issue) => [`${issue.code}/${issue.path ?? ""}/${issue.message}`, issue])).values()] });
   await new NovelClosureStore(root).write(assessment);
@@ -108,6 +118,7 @@ export function assertPreparedReadiness(bundle: PreparedNovelBundle): void {
   const assessment = bundle.readiness;
   if (!assessment) throw new Error("WORLD_CLOSURE_BLOCKED: this revision has no full-novel readiness certificate. Complete independent role review and candidate evaluation before publication.");
   const issues = validateAssessmentRevision(bundle, assessment);
+  issues.push(...certificationGaps(bundle).map(issue => issue.code + " " + issue.message));
   issues.push(...assessSemanticSupport(bundle, assessment.quality?.supportReviews).issues.map((issue) => `${issue.code}: ${issue.message}`), ...buildSceneExecutionContracts(bundle, assessment.roster).issues.map((issue) => `${issue.code}: ${issue.message}`));
   issues.push(...buildPreparedClosure(bundle).issues.map((issue) => `${issue.code}: ${issue.message}`), ...validateFrozenAccounting(bundle).map((issue) => `${issue.code}: ${issue.message}`));
   issues.push(...assessment.issues.map((issue) => `${issue.code}: ${issue.message}`));

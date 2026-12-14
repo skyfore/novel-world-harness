@@ -1,3 +1,4 @@
+import { missingLifeDependencies } from "./life-dependencies.js";
 import { playMinimum } from "./cut-admission-schema.js";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -101,6 +102,12 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
     const start = unitStart.get(issue.node.slice("unit/".length));
     return issue.node.startsWith("unit/") && start !== undefined ? [{ startByte: start, issue }] : [];
   })));
+
+  const missing = missingLifeDependencies(bundle)[0];
+  if (missing) {
+    const from = timeline.entries.find(entry => entry.discourseByte > missing.startByte)?.index ?? size;
+    blockers.push({ from, issue: missing.issue });
+  }
 
   // 3. Dangling or invalid dependencies inside the cut's closure.
   const graph = buildPreparedClosure(bundle);

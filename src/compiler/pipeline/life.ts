@@ -1,8 +1,6 @@
 import { Type } from "typebox";
 import { z } from "zod";
 import { contentHash } from "../../world/canonical.js";
-import type { EvidenceRef } from "../../world/model.js";
-import type { PreparedNovelBundle } from "../prepared-cache.js";
 import { observationWindows } from "./observation.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
 import { dependencyKind, type LifeReview } from "./store.js";
@@ -73,50 +71,4 @@ export const lifeStage: StageDefinition = {
   },
 };
 
-type Finding = LifeReview["findings"][number];
-type Link = { kind: Finding["kind"]; id: string; startByte: number; endByte: number };
-
-/** Cross-check the blind reading against typed effects at the same passage, never by character name. */
-export function reconcileLife(reviews: readonly LifeReview[], canonical: PreparedNovelBundle["canonical"]) {
-  const links: Link[] = [];
-  function link(kind: Link["kind"], id: string, refs: readonly EvidenceRef[]) {
-    for (const { span } of refs) if (span.startByte !== undefined && span.endByte !== undefined) {
-      links.push({ kind, id, startByte: span.startByte, endByte: span.endByte });
-    }
-  }
-  for (const event of canonical.events) {
-    for (const op of event.observedOutcome.operations) {
-      if (!("field" in op)) continue;
-      if (op.field === "artifact.owner") link("transfer", event.id, event.evidence);
-      if (op.field === "character.location") link("journey", event.id, event.evidence);
-      if (op.field === "artifact.quantity" || op.op === "adjust-number") link("livelihood", event.id, event.evidence);
-    }
-    if (event.observedKnowledge?.operations.length) link("report", event.id, event.evidence);
-  }
-  for (const item of canonical.acquisitions) link("report", item.id, item.evidence);
-  for (const item of canonical.entities) link("identity", item.id, item.evidence);
-  for (const item of canonical.goals) link("expectation", item.id, item.evidence);
-  for (const item of canonical.normTemplates) if (item.status === "supported") link("duty", item.id, item.evidence);
-  for (const item of canonical.actionSchemas) link("practice", item.id, item.evidence);
-  for (const item of canonical.processTemplates) {
-    link("duty", item.id, item.evidence);
-    link("livelihood", item.id, item.evidence);
-  }
-  for (const item of canonical.possibilities) {
-    if (item.proposedDelta?.operations.length || item.proposedProcesses?.operations.length) link("opportunity", item.id, item.evidence);
-    if (item.proposedNorms?.operations.length) link("duty", item.id, item.evidence);
-  }
-  links.sort((a, b) => a.startByte - b.startByte);
-  const ordered = reviews.flatMap(review => review.findings.map(finding => ({ scopeId: review.scopeId, finding })))
-    .sort((a, b) => a.finding.evidence.span.startByte! - b.finding.evidence.span.startByte!);
-  let cursor = 0, active: Link[] = [];
-  return ordered.map(({ scopeId, finding }) => {
-    const { startByte, endByte } = finding.evidence.span;
-    active = active.filter(item => item.endByte > startByte!);
-    while (cursor < links.length && links[cursor]!.startByte < endByte!) active.push(links[cursor++]!);
-    const matches = active.filter(item => item.kind === finding.kind && item.startByte < endByte! && item.endByte > startByte!).map(item => item.id);
-    // Reported and inferred consequences stay open to later evidence even when a nearby event is certain.
-    const status = finding.basis !== "stated" ? "unresolved" : matches.length ? "linked" : "missing";
-    return { scopeId, finding, status, matches };
-  });
-}
+export { reconcileLife } from "../life-dependencies.js";

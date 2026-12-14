@@ -158,7 +158,11 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
         }
         continue;
       }
-      const targetKind = referenceFields[name] ?? (name === "templateId" ? channel : undefined);
+      const schedule = node.kind === "possibility" && (pointer === "/activity" || pointer.startsWith("/activity/"));
+      if (schedule && name === "originId") link(node, "initial", bundle.source.id, at);
+      const targetKind = schedule && ["templateId", "replyTemplateId", "unlessObserved"].includes(name) ? "possibility"
+        : schedule && ["responsibleId", "instruments"].includes(name) ? "entity"
+        : referenceFields[name] ?? (name === "templateId" ? channel : undefined);
       if (targetKind) {
         if (typeof item === "string" && !locals.has(`${targetKind}/${item}`)) link(node, targetKind, item, at);
         else if (Array.isArray(item)) item.forEach((id, index) => { if (typeof id === "string" && !locals.has(`${targetKind}/${id}`)) link(node, targetKind, id, `${at}/${index}`); });

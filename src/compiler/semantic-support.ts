@@ -21,12 +21,15 @@ const mechanismKinds = new Set(["event-execution", "action-schema", "action-cons
 /** An exact anchor proves location in the source, not semantic entailment or a reusable mechanism. */
 export function assessSemanticSupport(bundle: PreparedNovelBundle, reviews: readonly SupportReview[] = []): { assessments: SupportAssessment[]; issues: ValidationIssue[] } {
   const assertions = bundle.compilerSnapshot.evidenceBindings.flatMap((binding) => binding.assertions), issues: ValidationIssue[] = [];
+  const activities = new Set((bundle.canonical.possibilities ?? []).filter(item => item.activity).map(item => item.id));
+  const assertionHashes = new Set(assertions.map(assertion => assertion.id + "/" + contentHash(assertion)));
   const reviewMap = new Map(reviews.map((review) => [review.assertionId, review]));
   if (reviewMap.size !== reviews.length) issues.push({ code: "SUPPORT_REVIEW_DUPLICATED", message: "Independent evidence assertion reviews must be unique" });
-  for (const review of reviews) if (!assertions.some((assertion) => assertion.id === review.assertionId && contentHash(assertion) === review.assertionHash)) issues.push({ code: "SUPPORT_REVIEW_STALE", message: `Support review ${review.assertionId} does not match a frozen assertion` });
+  for (const review of reviews) if (!assertionHashes.has(review.assertionId + "/" + review.assertionHash)) issues.push({ code: "SUPPORT_REVIEW_STALE", message: `Support review ${review.assertionId} does not match a frozen assertion` });
   const overlappingUnits = baseUnitOverlapIndex(bundle);
   const assessments = assertions.map((assertion): SupportAssessment => {
-    const review = reviewMap.get(assertion.id), scope = mechanismKinds.has(assertion.target.artifactKind) ? "mechanism" : "occurrence";
+    const review = reviewMap.get(assertion.id), scope = mechanismKinds.has(assertion.target.artifactKind)
+      || assertion.target.artifactKind === "possibility" && activities.has(assertion.target.artifactId) ? "mechanism" : "occurrence";
     const valid = review?.assertionHash === contentHash(assertion) && review.scope === scope;
     return { assertionId: assertion.id, assertionHash: contentHash(assertion), ...assertion.target,
       sourceUnitIds: overlappingUnits(assertion.anchors),
@@ -40,6 +43,7 @@ export function assessSemanticSupport(bundle: PreparedNovelBundle, reviews: read
     ["event-execution", canonical.eventExecutions ?? []], ["action-schema", canonical.actionSchemas],
     ["action-constraint", canonical.actionConstraints], ["norm-template", canonical.normTemplates],
     ["process-template", canonical.processTemplates], ["world-rule", canonical.rules],
+    ["possibility", (canonical.possibilities ?? []).filter(item => activities.has(item.id))],
   ];
   const payloads = new Map(inventory.flatMap(([kind, artifacts]) => artifacts
     .filter((artifact) => artifact.induction?.kind !== "domain-module")
@@ -50,7 +54,8 @@ export function assessSemanticSupport(bundle: PreparedNovelBundle, reviews: read
     const key = `${assessment.artifactKind}\u0000${assessment.artifactId}\u0000${assessment.jsonPointer}`;
     byField.set(key, [...(byField.get(key) ?? []), assessment]);
   }
-  for (const artifactKey of payloads.keys()) if (!required.some((binding) => `${binding.artifactKind}/${binding.artifactId}` === artifactKey)) {
+  const bound = new Set(required.map(binding => binding.artifactKind + "/" + binding.artifactId));
+  for (const artifactKey of payloads.keys()) if (!bound.has(artifactKey)) {
     issues.push({ code: "MECHANISM_SUPPORT_MISSING", message: `${artifactKey} has no exact executable-field evidence binding` });
   }
   for (const binding of required) {

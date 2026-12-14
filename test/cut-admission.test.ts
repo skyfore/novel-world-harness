@@ -57,6 +57,21 @@ function fixture(broken: boolean): PreparedNovelBundle {
 }
 
 describe("cut admission manifest", () => {
+  it("blocks only the history after a stated missing transfer, even on direct admission", async () => {
+    const bundle = fixture(false);
+    const finding = { kind: "transfer" as const, basis: "stated" as const, summary: "Custody changed",
+      revisit: "Who holds the key?", evidence: span(150) };
+    bundle.compilerSnapshot.lifeReviews = [{ scopeId: "scope", sourceId: "source",
+      sourceHash: bundle.source.contentSha256, startByte: 0, endByte: 310, review: "Custody", findings: [finding] }];
+    const assessed = await buildAdmissionManifest(bundle, { probe: false });
+    expect(assessed.horizonIndex).toBe(0);
+    expect(assessed.cuts[0]!.tier).toBe("replayable");
+    expect(assessed.cuts[1]!.blocking.map(issue => issue.code)).toContain("LIFE_EFFECT_MISSING");
+    bundle.compilerSnapshot.lifeReviews[0]!.findings[0]!.basis = "reported";
+    const disputed = await buildAdmissionManifest(bundle, { probe: false });
+    expect(disputed.horizonIndex).toBe(3);
+  });
+
   it("shares the replay prefix, adds only the current scene and resolves legacy lists", async () => {
     const manifest = await buildAdmissionManifest(fixture(false), { probe: false });
     const [first, second, third] = manifest.cuts;

@@ -186,7 +186,7 @@ export const preparedNovelBundleSchema = z.object({
 
 export type PreparedNovelBundle = z.infer<typeof preparedNovelBundleSchema>;
 
-function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
+export function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
   const sourceId = bundle.source.id;
   const ceiling = bundle.source.compiledThroughByte;
   if (ceiling !== undefined) {
@@ -259,6 +259,13 @@ function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
       }
     }
   }
+  function checkEvidence(refs: readonly EvidenceRef[], source: string, label: string) {
+    assertEvidenceExclusiveToSource(refs, source, label);
+    if (ceiling !== undefined && refs.some(({ span }) => span.startByte === undefined || span.endByte === undefined
+      || span.startByte >= span.endByte || span.endByte > ceiling)) {
+      throw new Error(label + " cannot be placed wholly inside the selected source prefix.");
+    }
+  }
   const collections = [
     bundle.canonical.entities,
     bundle.canonical.propositions,
@@ -286,38 +293,38 @@ function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
   ] as const;
   for (const items of collections) {
     for (const item of items as readonly { id?: string; actorId?: string; evidence: readonly EvidenceRef[] }[]) {
-      assertEvidenceExclusiveToSource(item.evidence, sourceId, `Prepared bundle artifact ${item.id ?? item.actorId ?? "unknown"}`);
+      checkEvidence(item.evidence, sourceId, `Prepared bundle artifact ${item.id ?? item.actorId ?? "unknown"}`);
     }
   }
   for (const relation of bundle.canonical.eventRelations) {
-    assertEvidenceExclusiveToSource(
+    checkEvidence(
       [...relation.evidence, ...(relation.counterEvidence ?? [])],
       sourceId,
       `Prepared event relation ${relation.id}`,
     );
   }
   for (const relation of bundle.canonical.spatialRelations) {
-    assertEvidenceExclusiveToSource(
+    checkEvidence(
       spatialRelationEvidence(relation),
       sourceId,
       `Prepared spatial relation ${relation.id}`,
     );
   }
   for (const rule of bundle.canonical.rules) {
-    assertEvidenceExclusiveToSource(
+    checkEvidence(
       worldRuleEvidence(rule),
       sourceId,
       `Prepared world rule ${rule.id}`,
     );
   }
   for (const model of bundle.canonical.models) {
-    assertEvidenceExclusiveToSource(
+    checkEvidence(
       [...model.evidence, ...characterOntologyEvidence(model)],
       sourceId,
       `Prepared character model ${model.actorId}`,
     );
   }
-  assertEvidenceExclusiveToSource(bundle.canonical.initialWorld.evidence, sourceId, "Prepared bundle initial world");
+  checkEvidence(bundle.canonical.initialWorld.evidence, sourceId, "Prepared bundle initial world");
 }
 
 const preparedNovelManifestSchema = z.object({

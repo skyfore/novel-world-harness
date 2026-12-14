@@ -17,7 +17,7 @@ export type ReadHorizon = {
 export type BranchCanonResolution = { resolved: Set<string>; superseded: Set<string> };
 
 export function deriveReadHorizon(
-  timeline: Pick<CanonTimeline, "entries">,
+  timeline: Pick<CanonTimeline, "entries" | "compiledThroughByte">,
   resolved: ReadonlySet<string>,
   superseded: ReadonlySet<string> = new Set(),
   mentionExtents?: ReadonlyMap<string, ReadonlyArray<readonly [number, number]>>,
@@ -25,7 +25,7 @@ export function deriveReadHorizon(
   const extentsOf = (eventId: string, fallback: ReadonlyArray<readonly [number, number]>) => mentionExtents?.get(eventId) ?? fallback;
   const settled = (eventId: string) => resolved.has(eventId) || superseded.has(eventId);
   const next = timeline.entries.find((entry) => !settled(entry.eventId) && !(entry.aliasOf && settled(entry.aliasOf)));
-  let horizonByte = next ? next.discourseByte : Number.MAX_SAFE_INTEGER;
+  let horizonByte = Math.min(next?.discourseByte ?? Number.MAX_SAFE_INTEGER, timeline.compiledThroughByte ?? Number.MAX_SAFE_INTEGER);
   const divergence = timeline.entries.find((entry) => superseded.has(entry.eventId));
   const frozenByDivergence = Boolean(divergence && divergence.discourseByte <= horizonByte);
   if (divergence) horizonByte = Math.min(horizonByte, divergence.discourseByte);

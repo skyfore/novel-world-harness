@@ -1,3 +1,4 @@
+import { buildCanonTimeline } from "../src/world/canon-timeline.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ it.each([
 ])("indexes exact actor-visible source text without adjacent hidden content: $visible", async scene => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-literary-index-")); roots.push(root);
   const text = `${scene.visible}\n${scene.hidden}`, source = await createEvidenceFixture(root, text);
-  const context: WorldModelContext = { entities: new Map(["hero", "witness"].map(id => [id, { id, kind: "character", canonicalName: id, aliases: [], evidence: source.evidence(text) }])), claims: new Map(), rules: new Map(), actorGoals: [], stateSchema: new StateSchemaRegistry(DEFAULT_STATE_FIELDS) };
+  const context: WorldModelContext = { timeline: buildCanonTimeline({ sourceId: source.source.id, events: [], relations: [] }), entities: new Map(["hero", "witness"].map(id => [id, { id, kind: "character", canonicalName: id, aliases: [], evidence: source.evidence(text) }])), claims: new Map(), rules: new Map(), actorGoals: [], stateSchema: new StateSchemaRegistry(DEFAULT_STATE_FIELDS) };
   const engine = new WorldEngine(root, context);
   const genesis = await engine.createBranch("main", "Main", { version: 1, operations: [{ op: "set", entityId: "hero", field: "character.alive", value: true }, { op: "set", entityId: "witness", field: "character.alive", value: true }] }, undefined, source.source.id);
   await engine.branches.create({ id: "sibling", name: "Sibling", parentBranchId: "main", forkCommitId: genesis, headCommitId: genesis });

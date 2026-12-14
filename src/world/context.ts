@@ -173,7 +173,7 @@ export class WorldContextStore {
     if (sourceId) {
       const timeline = await this.currentTimeline(sourceId, artifacts.events, artifacts.eventRelations);
       if (timeline) artifacts.timeline = timeline;
-      const voiceIndex = timeline ? await this.currentVoiceIndex(sourceId, artifacts.entities) : undefined;
+      const voiceIndex = timeline ? await this.currentVoiceIndex(sourceId, artifacts.entities, timeline.compiledThroughByte) : undefined;
       if (voiceIndex?.entries.length) artifacts.voiceIndex = voiceIndex;
     }
     return this.captureArtifacts(artifacts, sourceId);
@@ -184,7 +184,7 @@ export class WorldContextStore {
    * inputs. Compiler stores load lazily so the world layer keeps no static
    * dependency on them.
    */
-  private async currentVoiceIndex(sourceId: string, entities: ScopedWorldArtifacts["entities"]): Promise<VoiceIndex> {
+  private async currentVoiceIndex(sourceId: string, entities: ScopedWorldArtifacts["entities"], ceiling?: number): Promise<VoiceIndex> {
     const [{ SourceAnnotationStore }, { EntityResolutionStore }, { buildLexicalInventory }, { WorkspaceStore }, { readSourceMaterial }] = await Promise.all([
       import("../compiler/annotations.js"), import("../compiler/entity-resolution.js"), import("../compiler/lexical-inventory.js"),
       import("../storage/workspace-store.js"), import("../storage/source-material-store.js"),
@@ -193,7 +193,9 @@ export class WorldContextStore {
       new SourceAnnotationStore(this.workspaceRoot).list(sourceId), new EntityResolutionStore(this.workspaceRoot).list(sourceId),
       WorkspaceStore.create(this.workspaceRoot).then((store) => store.getSource(sourceId)),
     ]);
-    const bytes = source ? await readSourceMaterial(this.workspaceRoot, source) : undefined;
+    const raw = source ? (await readSourceMaterial(this.workspaceRoot, source)).subarray(0, ceiling) : undefined;
+    const { inspectPublication, readingBytes } = await import("../compiler/publication.js");
+    const bytes = raw ? readingBytes(raw, inspectPublication(raw)) : undefined;
     const lexical = bytes ? { cues: buildLexicalInventory({ source: bytes, entities, annotations, entityResolutions }).cues, source: bytes } : undefined;
     return buildVoiceIndex({ sourceId, annotations, entityResolutions, entities, ...(lexical ? { lexical } : {}) });
   }
@@ -208,7 +210,10 @@ export class WorldContextStore {
       new EventResolutionStore(this.workspaceRoot).list(sourceId),
       new SourceStructureStore(this.workspaceRoot).read(sourceId),
     ]);
-    return buildCanonTimeline({ sourceId, events, relations, annotations, eventResolutions, ...(structure ? { structure } : {}) });
+    const { PipelineStore } = await import("../compiler/pipeline/store.js");
+    const limit = (await new PipelineStore(this.workspaceRoot, sourceId).run())?.limit;
+    const compiledThroughByte = limit && structure && limit < structure.sourceBytes ? limit : undefined;
+    return buildCanonTimeline({ sourceId, compiledThroughByte, events, relations, annotations, eventResolutions, ...(structure ? { structure } : {}) });
   }
 
   async capturePrepared(

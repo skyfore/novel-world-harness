@@ -43,6 +43,7 @@ export type CanonTimelineEntry = z.infer<typeof canonTimelineEntrySchema>;
 export const canonTimelineSchema = z.object({
   version: z.literal(CANON_TIMELINE_VERSION),
   sourceId: idSchema,
+  compiledThroughByte: z.number().int().positive().optional(),
   subjectHash: z.string().regex(/^[a-f0-9]{64}$/),
   entries: z.array(canonTimelineEntrySchema),
   /** Adjacent writers of one state address whose order is a discourse default, not a proven constraint. */
@@ -69,6 +70,7 @@ export type TimelineAnnotation =
 export type TimelineStructure = { units: ReadonlyArray<{ anchor: { startByte: number; startLine: number } }> };
 
 export type BuildCanonTimelineInput = {
+  compiledThroughByte?: number;
   sourceId: string;
   events: readonly CanonicalEvent[];
   relations: readonly EventRelation[];
@@ -294,6 +296,7 @@ export function buildCanonTimeline(input: BuildCanonTimelineInput): CanonTimelin
   const body = {
     version: CANON_TIMELINE_VERSION,
     sourceId: input.sourceId,
+    ...(input.compiledThroughByte !== undefined ? { compiledThroughByte: input.compiledThroughByte } : {}),
     subjectHash,
     entries,
     assumedPairs: [...assumed.values()].map((pair) => ({ earlier: pair.earlier, later: pair.later, addresses: [...pair.addresses].sort() })),
@@ -304,7 +307,7 @@ export function buildCanonTimeline(input: BuildCanonTimelineInput): CanonTimelin
 
 /** Structural view of a prepared bundle; avoids a runtime dependency on the compiler cache. */
 export type TimelineBundle = {
-  source: { id: string };
+  source: { id: string; compiledThroughByte?: number };
   canonical: { events: readonly CanonicalEvent[]; eventRelations?: readonly EventRelation[]; timeline?: CanonTimeline };
   compilerSnapshot?: { eventResolutions?: readonly TimelineEventResolution[]; annotations?: readonly TimelineAnnotation[]; structure?: TimelineStructure };
 };
@@ -329,6 +332,7 @@ export function bundleCanonTimeline(bundle: TimelineBundle): CanonTimeline {
 export function deriveBundleCanonTimeline(bundle: TimelineBundle): CanonTimeline {
   return buildCanonTimeline({
     sourceId: bundle.source.id,
+    compiledThroughByte: bundle.source.compiledThroughByte,
     events: bundle.canonical.events,
     relations: bundle.canonical.eventRelations ?? [],
     eventResolutions: bundle.compilerSnapshot?.eventResolutions ?? [],
@@ -350,7 +354,7 @@ export function canonTimelineProjectionIssues(timeline: CanonTimeline, events: r
     listed.add(entry.eventId);
   });
   for (const id of actual) if (!listed.has(id)) issues.push({ code: "TIMELINE_EVENT_MISSING", message: `Actual canonical event ${id} is missing from the timeline`, path: `event/${id}` });
-  if (contentHash({ version: timeline.version, sourceId: timeline.sourceId, subjectHash: timeline.subjectHash, entries: timeline.entries, assumedPairs: timeline.assumedPairs, issues: timeline.issues }) !== timeline.hash) {
+  if (contentHash({ version: timeline.version, sourceId: timeline.sourceId, compiledThroughByte: timeline.compiledThroughByte, subjectHash: timeline.subjectHash, entries: timeline.entries, assumedPairs: timeline.assumedPairs, issues: timeline.issues }) !== timeline.hash) {
     issues.push({ code: "TIMELINE_HASH_MISMATCH", message: "Timeline content does not match its hash" });
   }
   return issues;

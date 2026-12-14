@@ -125,6 +125,8 @@ export function inspectPublication(bytes: Buffer): Publication {
 export function readingBytes(bytes: Uint8Array, publication?: Publication): Uint8Array {
   if (!publication?.repeats.length) return bytes;
   const copy = Buffer.from(bytes);
-  for (const range of publication.repeats) copy.fill(32, range.startByte, range.endByte);
+  for (const range of publication.repeats) {
+    if (range.startByte < copy.length) copy.fill(32, range.startByte, Math.min(range.endByte, copy.length));
+  }
   return copy;
 }

@@ -21,6 +21,13 @@ function timeline(extents: Record<string, Array<[number, number]>>, relations: E
 }
 
 describe("read horizon", () => {
+  it("retains a frozen publication ceiling even after the branch exhausts all known events", () => {
+    const frozen = buildCanonTimeline({ sourceId: "src", compiledThroughByte: 30, events: [], relations: [] });
+    const horizon = deriveReadHorizon(frozen, new Set());
+    expect(horizon.horizonByte).toBe(30);
+    expect(rangeWithinHorizon(horizon, 22, 30)).toBe(true);
+    expect(rangeWithinHorizon(horizon, 22, 31)).toBe(false);
+  });
   it("bounds usable prose at the next unresolved event and excludes prolepsis", () => {
     // "omen" is foreshadowed at byte 50 (a prolepsis) but evidence places it after "meeting".
     const before: EventRelation = { id: "meeting-before-omen", fromEventId: "meeting", toEventId: "omen", type: "before", operationality: "non-operational", status: "inferred", confidence: 1, evidence: [] };

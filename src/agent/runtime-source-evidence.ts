@@ -14,7 +14,6 @@ import {
   type RuntimeContextArtifactRef,
 } from "../world/runtime-context.js";
 
-const MAX_SOURCE_UNITS = 100_000;
 const MAX_FIND_RESULTS = 20;
 const MAX_READ_CHARS = 24_000;
 const MAX_RETRIEVAL_TOOL_CALLS = 24;
@@ -71,9 +70,9 @@ export async function loadRuntimeSourceCorpus(
   if (
     structure.sourceId !== base.sourceId
     || structure.sourceSha256 !== base.sourceContentSha256
-    || structure.baseUnitIds.length > MAX_SOURCE_UNITS
+    || structure.baseUnitIds.length > source.bytes
   ) {
-    throw new Error("Frozen runtime source structure does not match the branch base or exceeds its bounded unit limit.");
+    throw new Error("Frozen runtime source structure does not match the branch base or contains more units than source bytes.");
   }
   const sourceBytes = await readSourceMaterial(workspaceRoot, source);
   const actualSha = crypto.createHash("sha256").update(sourceBytes).digest("hex");
@@ -92,24 +91,46 @@ export async function loadRuntimeSourceCorpus(
     })),
   );
 
-  const passages: RuntimeSourcePassage[] = structure.baseUnitIds.map((unitId) => {
+  const limit = prepared.bundle.source.compiledThroughByte ?? sourceBytes.length;
+  const units = structure.baseUnitIds.map(unitId => {
     const unit = unitsById.get(unitId);
     if (!unit) throw new Error(`Frozen source structure is missing base unit '${unitId}'.`);
+    return unit;
+  }).filter(unit => unit.anchor.endByte <= limit && unit.kind !== "non-scene");
+  // Invert the links by locating the first intersecting leaf of each span.
+  // A passage only carries its own bindings, never the surrounding chapter.
+  const byUnit = new Map<string, Map<string, RuntimeContextArtifactRef>>();
+  const linkRange = (span: Pick<TextAnchor, "sourceId" | "startLine" | "endLine"> & { startByte?: number; endByte?: number }, artifact: RuntimeContextArtifactRef) => {
+    if (span.sourceId !== base.sourceId) return;
+    const byByte = span.startByte !== undefined && span.endByte !== undefined;
+    const start = byByte ? span.startByte! : span.startLine;
+    const end = byByte ? span.endByte! : span.endLine + 1;
+    let lo = 0, hi = units.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const a = units[mid]!.anchor;
+      if ((byByte ? a.endByte : a.endLine + 1) <= start) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < units.length; i++) {
+      const u = units[i]!;
+      if ((byByte ? u.anchor.startByte : u.anchor.startLine) >= end) break;
+      const linked = byUnit.get(u.id) ?? new Map<string, RuntimeContextArtifactRef>();
+      linked.set(artifactKey(artifact), artifact);
+      byUnit.set(u.id, linked);
+    }
+  };
+  for (const link of assertionLinks) for (const anchor of link.anchors) linkRange(anchor, link.artifact);
+  for (const artifact of artifacts) {
+    for (const { span } of artifactEvidence(artifact.payload)) linkRange(span, { kind: artifact.kind, id: artifact.id });
+  }
+  const passages: RuntimeSourcePassage[] = units.map(unit => {
     const bytes = sourceBytes.subarray(unit.anchor.startByte, unit.anchor.endByte);
     const exactHash = crypto.createHash("sha256").update(bytes).digest("hex");
     if (exactHash !== unit.anchor.exactHash) {
       throw new Error(`Frozen source unit '${unit.id}' failed its exact-anchor hash check.`);
     }
-    const linked = new Map<string, RuntimeContextArtifactRef>();
-    for (const link of assertionLinks) {
-      if (!link.anchors.some((anchor) => anchorsOverlap(unit.anchor, anchor))) continue;
-      linked.set(artifactKey(link.artifact), link.artifact);
-    }
-    // Older artifacts may have a verified EvidenceRef but no exact assertion.
-    for (const artifact of artifacts) {
-      if (!artifactEvidence(artifact.payload).some((evidence) => spanOverlapsAnchor(evidence, unit.anchor))) continue;
-      linked.set(artifactKey(artifact), { kind: artifact.kind, id: artifact.id });
-    }
+    const linked = byUnit.get(unit.id);
     return {
       ref: `source-unit:${unit.id}`,
       unitId: unit.id,
@@ -117,7 +138,7 @@ export async function loadRuntimeSourceCorpus(
       anchor: structuredClone(unit.anchor),
       text: bytes.toString("utf8"),
       ...(accountingByUnit.get(unit.id) ? { accountingStatus: accountingByUnit.get(unit.id) } : {}),
-      artifacts: [...linked.values()].sort((left, right) => artifactKey(left).localeCompare(artifactKey(right))),
+      artifacts: [...linked?.values() ?? []].sort((left, right) => artifactKey(left).localeCompare(artifactKey(right))),
     };
   });
   return {
@@ -147,7 +168,7 @@ export function createRuntimeSourceEvidenceAccess(corpus: RuntimeSourceCorpus): 
   };
   const findParameters = Type.Object({
     query: Type.String({ minLength: 1, maxLength: 500, description: "Literal case-insensitive text, or * for a bounded index." }),
-    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_SOURCE_UNITS })),
+    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: corpus.passages.length })),
     max_results: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_FIND_RESULTS })),
   }, { additionalProperties: false });
   const find = defineTool({
@@ -284,19 +305,6 @@ function excerpt(text: string, query: string): string {
   const start = Math.max(0, index - 180);
   const end = Math.min(text.length, index + Math.max(query.length, 1) + 320);
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
-}
-
-function anchorsOverlap(left: TextAnchor, right: TextAnchor): boolean {
-  return left.sourceId === right.sourceId && left.startByte < right.endByte && right.startByte < left.endByte;
-}
-
-function spanOverlapsAnchor(evidence: EvidenceRef, anchor: TextAnchor): boolean {
-  const { span } = evidence;
-  if (span.sourceId !== anchor.sourceId) return false;
-  if (span.startByte !== undefined && span.endByte !== undefined) {
-    return span.startByte < anchor.endByte && anchor.startByte < span.endByte;
-  }
-  return span.startLine <= anchor.endLine && anchor.startLine <= span.endLine;
 }
 
 function artifactEvidence(payload: unknown): EvidenceRef[] {

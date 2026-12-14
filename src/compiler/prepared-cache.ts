@@ -1,3 +1,4 @@
+import { readingBytes } from "./publication.js";
 import { entryArtifactEvidenceIssues } from "../world/entry-agency.js";
 import { validateIncapacityEvidence } from "../world/process-capacity.js";
 import { acquisitionSchema, validateAcquisitionEvidence } from "../world/acquisition.js";
@@ -99,6 +100,7 @@ const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const md5Schema = z.string().regex(/^[a-f0-9]{32}$/);
 
 const preparedSourceSchema = z.object({
+  compiledThroughByte: z.number().int().positive().optional(),
   id: z.string().min(1),
   contentMd5: md5Schema,
   contentSha256: digestSchema,
@@ -184,6 +186,15 @@ export type PreparedNovelBundle = z.infer<typeof preparedNovelBundleSchema>;
 
 function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
   const sourceId = bundle.source.id;
+  const ceiling = bundle.source.compiledThroughByte;
+  if (ceiling !== undefined) {
+    if (ceiling > bundle.compilerSnapshot.structure.sourceBytes || bundle.canonical.timeline?.compiledThroughByte !== ceiling
+      || bundle.canonical.voiceIndex?.entries.some(entry => entry.endByte > ceiling)
+      || bundle.compilerSnapshot.annotations.some(item => annotationAnchors(item).some(anchor => anchor.endByte > ceiling))
+      || bundle.compilerSnapshot.evidenceBindings.some(binding => binding.assertions.some(assertion => assertion.anchors.some(anchor => anchor.endByte > ceiling)))) {
+      throw new Error("Prepared evidence escapes the selected source prefix.");
+    }
+  }
   if (bundle.source.titleInference && (
     bundle.source.titleInference.sourceId !== sourceId
     || bundle.source.titleInference.evidence.span.sourceId !== sourceId
@@ -803,7 +814,8 @@ export class PreparedNovelCache {
     }
     // A source is finished when no pipeline scope is mid-run; its scopes identify the candidate.
     const pipelineStore = new PipelineStore(this.workspaceRoot, source.id);
-    if (!await pipelineStore.run()) throw new Error(`Cannot cache ${source.id}: it has not been compiled by the pipeline; run compile-novel --source ${source.id}.`);
+    const pipelineRun = await pipelineStore.run();
+    if (!pipelineRun) throw new Error(`Cannot cache ${source.id}: it has not been compiled by the pipeline; run compile-novel --source ${source.id}.`);
     const receipts = await pipelineStore.receipts();
     const running = receipts.filter((receipt) => receipt.status === "running");
     if (running.length) throw new Error(`Cannot cache ${source.id}: ${running.length} pipeline scope(s) are unfinished (${running.slice(0, 3).map((receipt) => receipt.id).join(", ")}).`);
@@ -879,6 +891,9 @@ export class PreparedNovelCache {
       throw new Error(`Cannot cache ${source.id}: source structure is missing or stale.`);
     }
     const sourceBytes = await readSourceMaterial(this.workspaceRoot, source);
+    const limit = pipelineRun.limit;
+    const compiledThroughByte = limit < sourceBytes.length ? limit : undefined;
+    const reading = readingBytes(sourceBytes.subarray(0, limit), structure.publication);
     const exactEvidence = new EvidenceAssertionStore(this.workspaceRoot);
     const evidenceBindings: EvidenceAssertionBindingSnapshot[] = [];
     for (const artifact of preparedArtifactDescriptors(preparedCanonical)) {
@@ -908,6 +923,7 @@ export class PreparedNovelCache {
       source: {
         id: source.id,
         ...identity,
+        ...(compiledThroughByte !== undefined ? { compiledThroughByte } : {}),
         ...(currentSource.titleInference ? { titleInference: currentSource.titleInference } : {}),
       },
       segmenterVersion: SEGMENTER_VERSION,
@@ -922,6 +938,7 @@ export class PreparedNovelCache {
       canonical: {
         ...preparedCanonical,
         timeline: buildCanonTimeline({
+          compiledThroughByte,
           sourceId: source.id,
           events: preparedCanonical.events,
           relations: preparedCanonical.eventRelations,
@@ -931,7 +948,7 @@ export class PreparedNovelCache {
         }),
         voiceIndex: buildVoiceIndex({
           sourceId: source.id, annotations, entityResolutions, entities: preparedCanonical.entities,
-          lexical: { cues: buildLexicalInventory({ source: sourceBytes, entities: preparedCanonical.entities, annotations, entityResolutions }).cues, source: sourceBytes },
+          lexical: { cues: buildLexicalInventory({ source: reading, entities: preparedCanonical.entities, annotations, entityResolutions }).cues, source: reading },
         }),
       },
       compilerSnapshot: {
@@ -1262,11 +1279,12 @@ export class PreparedNovelCache {
     await new BoundaryCalibrationStore(this.workspaceRoot).reset(sourceId);
     const source = await workspace.getSource(sourceId);
     if (!source) throw new Error(`Prepared revision source is not registered: ${sourceId}`);
-    // A restored revision is a compiled candidate: record it as pipeline-compiled through the whole source.
+    // Restoring a partial revision must not promote it to a whole-book reading.
     const pipelineStore = new PipelineStore(this.workspaceRoot, sourceId);
-    if (!await pipelineStore.run()) {
+    const limit = bundle.source.compiledThroughByte ?? source.bytes;
+    if ((await pipelineStore.run())?.limit !== limit) {
       const now = new Date().toISOString();
-      await pipelineStore.writeRun({ version: 1, sourceId, limit: source.bytes, startedAt: now, updatedAt: now });
+      await pipelineStore.writeRun({ version: 1, sourceId, limit, startedAt: now, updatedAt: now });
     }
   }
 

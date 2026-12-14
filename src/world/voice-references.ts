@@ -53,7 +53,7 @@ export function buildVoiceIndex(input: {
     if (characters.has(resolution.entityId)) speakers.set(resolution.mentionId, resolution.entityId);
   }
   const entries = input.annotations
-    .filter((annotation) => annotation.annotationType === "quotation" && annotation.speakerMentionId && annotation.anchor && speakers.has(annotation.speakerMentionId))
+    .filter((annotation) => annotation.annotationType === "quotation" && annotation.speakerMentionId && annotation.anchor && (!input.lexical || annotation.anchor.endByte <= input.lexical.source.length) && speakers.has(annotation.speakerMentionId))
     .map((annotation) => ({ actorId: speakers.get(annotation.speakerMentionId!)!, quotationId: annotation.id,
       startByte: annotation.anchor!.startByte, endByte: annotation.anchor!.endByte, exactHash: annotation.anchor!.exactHash }));
   const quoted = input.annotations.flatMap((annotation) => annotation.annotationType === "quotation" && annotation.anchor ? [annotation.anchor] : []);

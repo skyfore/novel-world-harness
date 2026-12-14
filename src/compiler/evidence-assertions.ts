@@ -78,60 +78,62 @@ export class EvidenceAssertionStore {
       await writeImmutable(this.revisionPath(assertion.id, hash), assertion);
       refs.push({ id: assertion.id, hash });
     }
-    await atomicJson(this.bindingPath(artifactKind, artifactId), {
-      version: 1,
-      artifactKind,
-      artifactId,
-      artifactHash,
-      assertions: refs,
-    } satisfies EvidenceAssertionBinding);
+    const binding: EvidenceAssertionBinding = { version: 1, artifactKind, artifactId, artifactHash, assertions: refs };
+    if (artifactKind === "initial-world") {
+      // Save the old singleton as well when upgrading a workspace with only the latest pointer.
+      const previous = await this.readBinding(artifactKind, artifactId);
+      if (previous) await atomicJson(this.bindingPath(artifactKind, artifactId, previous.artifactHash), previous);
+      await atomicJson(this.bindingPath(artifactKind, artifactId, artifactHash), binding);
+    }
+    await atomicJson(this.bindingPath(artifactKind, artifactId), binding);
   }
 
-  async listForArtifact(artifactKindInput: string, artifactIdInput: string): Promise<EvidenceAssertion[]> {
-    const artifactKind = safeId(artifactKindInput, "artifact kind");
-    const artifactId = safeId(artifactIdInput, "artifact id");
-    let binding: EvidenceAssertionBinding;
+  private async readBinding(kind: string, id: string, hash?: string): Promise<EvidenceAssertionBinding | null> {
     try {
-      binding = bindingSchema.parse(JSON.parse(await fs.readFile(this.bindingPath(artifactKind, artifactId), "utf8")));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
-    const assertions: EvidenceAssertion[] = [];
-    for (const ref of binding.assertions) {
-      const value = evidenceAssertionSchema.parse(JSON.parse(await fs.readFile(this.revisionPath(ref.id, ref.hash), "utf8")));
-      if (contentHash(value) !== ref.hash) {
-        throw new Error(`Corrupt evidence assertion revision ${ref.id}@${ref.hash}.`);
+      const binding = bindingSchema.parse(JSON.parse(await fs.readFile(this.bindingPath(kind, id, hash), "utf8")));
+      if (binding.artifactKind !== kind || binding.artifactId !== id || (hash && hash !== binding.artifactHash)) {
+        throw new Error("Evidence binding does not match its reference.");
       }
-      assertions.push(value);
-    }
-    return assertions;
-  }
-
-  async bindingForArtifact(
-    artifactKindInput: string,
-    artifactIdInput: string,
-  ): Promise<{ artifactHash: string; assertions: EvidenceAssertion[] } | null> {
-    const artifactKind = safeId(artifactKindInput, "artifact kind");
-    const artifactId = safeId(artifactIdInput, "artifact id");
-    try {
-      const binding = bindingSchema.parse(JSON.parse(
-        await fs.readFile(this.bindingPath(artifactKind, artifactId), "utf8"),
-      ));
-      return {
-        artifactHash: binding.artifactHash,
-        assertions: await this.listForArtifact(artifactKind, artifactId),
-      };
+      return binding;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
   }
 
-  async removeForArtifact(artifactKindInput: string, artifactIdInput: string): Promise<void> {
-    const artifactKind = safeId(artifactKindInput, "artifact kind");
-    const artifactId = safeId(artifactIdInput, "artifact id");
-    await fs.rm(this.bindingPath(artifactKind, artifactId), { force: true });
+  async listForArtifact(kind: string, id: string, openingHash?: string): Promise<EvidenceAssertion[]> {
+    return (await this.bindingForArtifact(kind, id, openingHash))?.assertions ?? [];
+  }
+
+  async bindingForArtifact(
+    artifactKindInput: string,
+    artifactIdInput: string,
+    openingHash?: string,
+  ): Promise<{ artifactHash: string; assertions: EvidenceAssertion[] } | null> {
+    const kind = safeId(artifactKindInput, "artifact kind");
+    const id = safeId(artifactIdInput, "artifact id");
+    const scoped = kind === "initial-world" && openingHash;
+    const binding = (scoped ? await this.readBinding(kind, id, scoped) : null) ?? await this.readBinding(kind, id);
+    if (!binding || (scoped && binding.artifactHash !== scoped)) return null;
+    const assertions: EvidenceAssertion[] = [];
+    for (const ref of binding.assertions) {
+      const value = evidenceAssertionSchema.parse(JSON.parse(await fs.readFile(this.revisionPath(ref.id, ref.hash), "utf8")));
+      if (contentHash(value) !== ref.hash) throw new Error(`Corrupt evidence assertion revision ${ref.id}@${ref.hash}.`);
+      assertions.push(value);
+    }
+    return { artifactHash: binding.artifactHash, assertions };
+  }
+
+  async removeForArtifact(artifactKindInput: string, artifactIdInput: string, openingHash?: string): Promise<void> {
+    const kind = safeId(artifactKindInput, "artifact kind");
+    const id = safeId(artifactIdInput, "artifact id");
+    if (kind === "initial-world") {
+      const current = await this.readBinding(kind, id);
+      const hash = openingHash ?? current?.artifactHash;
+      if (hash) await fs.rm(this.bindingPath(kind, id, hash), { force: true });
+      if (hash !== current?.artifactHash) return;
+    }
+    await fs.rm(this.bindingPath(kind, id), { force: true });
   }
 
   async restoreBindings(snapshotInput: readonly EvidenceAssertionBindingSnapshot[]): Promise<void> {
@@ -154,7 +156,11 @@ export class EvidenceAssertionStore {
     return path.join(this.root, "revisions", safeId(idInput, "assertion id"), `${hash}.json`);
   }
 
-  private bindingPath(artifactKind: string, artifactId: string): string {
+  private bindingPath(artifactKind: string, artifactId: string, hash?: string): string {
+    if (hash) {
+      if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid opening hash.");
+      return path.join(this.root, "bindings", artifactKind, artifactId, hash + ".json");
+    }
     return path.join(this.root, "bindings", artifactKind, `${artifactId}.json`);
   }
 }

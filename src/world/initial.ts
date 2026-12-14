@@ -260,28 +260,30 @@ export class InitialWorldStore {
 
   async put(input: InitialWorld): Promise<void> {
     const value = initialWorldSchema.parse(input);
+    const sources = new Set(value.evidence.map(ref => ref.span.sourceId));
+    if (sources.size !== 1) throw new Error("An initial world must belong to exactly one source.");
     await this.migrateLegacy();
     const hash = contentHash(value);
     await writeImmutable(this.revisionPath(hash), value);
-    await atomicJson(this.refPath(), { version: 1, hash, updatedAt: new Date().toISOString() } satisfies StoredInitialWorldRef);
+    const ref: StoredInitialWorldRef = { version: 1, hash, updatedAt: new Date().toISOString() };
+    await atomicJson(this.refPath(value.evidence[0]!.span.sourceId), ref);
+    await atomicJson(this.refPath(), ref);
   }
 
-  async get(): Promise<InitialWorld | null> {
-    const ref = await this.readRef();
-    if (ref) return this.getRevision(ref.hash);
-    try {
-      return initialWorldSchema.parse(JSON.parse(await fs.readFile(this.filePath, "utf8")));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
+  async get(sourceId?: string): Promise<InitialWorld | null> {
+    const scoped = sourceId && await this.readRef(sourceId);
+    const ref = scoped || await this.readRef();
+    const value = ref ? await this.getRevision(ref.hash) : await this.readLegacy();
+    if (sourceId && !value?.evidence.some(item => item.span.sourceId === sourceId)) {
+      if (scoped) throw new Error("Initial-world reference belongs to another source.");
+      return null;
     }
+    return value;
   }
 
-  async currentRevision(): Promise<InitialWorldRevisionRef | null> {
-    const ref = await this.readRef();
-    if (ref) return { hash: ref.hash };
-    const legacy = await this.readLegacy();
-    return legacy ? { hash: contentHash(legacy) } : null;
+  async currentRevision(sourceId?: string): Promise<InitialWorldRevisionRef | null> {
+    const value = await this.get(sourceId);
+    return value ? { hash: contentHash(value) } : null;
   }
 
   async getRevision(hash: string): Promise<InitialWorld> {
@@ -302,15 +304,29 @@ export class InitialWorldStore {
     return value;
   }
 
-  async clear(): Promise<void> {
+  async clear(sourceId?: string): Promise<void> {
     await this.migrateLegacy();
-    await fs.rm(this.refPath(), { force: true });
+    if (!sourceId) {
+      await fs.rm(this.refPath(), { force: true });
+      await fs.rm(path.join(this.root, "sources"), { recursive: true, force: true });
+      return;
+    }
+    const current = await this.readRef();
+    if (current && current.hash === (await this.readRef(sourceId))?.hash) {
+      await fs.rm(this.refPath(), { force: true });
+    }
+    await fs.rm(this.refPath(sourceId), { force: true });
   }
 
+  // Preserve the last opening of a pre-index workspace before another book becomes current.
   private async migrateLegacy(): Promise<void> {
-    const legacy = await this.readLegacy();
-    if (!legacy) return;
-    await writeImmutable(this.revisionPath(contentHash(legacy)), legacy);
+    const previous = await this.get();
+    if (!previous) return;
+    const sourceId = previous.evidence[0]?.span.sourceId;
+    if (!sourceId || await this.readRef(sourceId)) return;
+    const hash = contentHash(previous);
+    await writeImmutable(this.revisionPath(hash), previous);
+    await atomicJson(this.refPath(sourceId), { version: 1, hash, updatedAt: new Date().toISOString() });
     await fs.rm(this.filePath, { force: true });
   }
 
@@ -319,9 +335,9 @@ export class InitialWorldStore {
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   }
 
-  private async readRef(): Promise<StoredInitialWorldRef | null> {
+  private async readRef(sourceId?: string): Promise<StoredInitialWorldRef | null> {
     try {
-      const value = JSON.parse(await fs.readFile(this.refPath(), "utf8")) as StoredInitialWorldRef;
+      const value = JSON.parse(await fs.readFile(this.refPath(sourceId), "utf8")) as StoredInitialWorldRef;
       if (value.version !== 1 || !/^[a-f0-9]{64}$/.test(value.hash)) throw new Error("Invalid initial-world ref");
       return value;
     } catch (error) {
@@ -330,7 +346,9 @@ export class InitialWorldStore {
     }
   }
 
-  private refPath(): string { return path.join(this.root, "current.json"); }
+  private refPath(sourceId?: string): string {
+    return sourceId ? path.join(this.root, "sources", contentHash(sourceId) + ".json") : path.join(this.root, "current.json");
+  }
   private revisionPath(hash: string): string { return path.join(this.root, "revisions", `${hash}.json`); }
 }
 

@@ -823,7 +823,7 @@ export class PreparedNovelCache {
 
     const canonical = new CanonicalModelStore(this.workspaceRoot);
     const actors = new ActorModelStore(this.workspaceRoot);
-    const initialWorld = await new InitialWorldStore(this.workspaceRoot).get();
+    const initialWorld = await new InitialWorldStore(this.workspaceRoot).get(source.id);
     if (!initialWorld || !initialWorld.evidence.some((reference) => reference.span.sourceId === source.id)) {
       throw new Error(`Cannot cache ${source.id}: an evidence-backed initial world for this source is required.`);
     }
@@ -897,7 +897,7 @@ export class PreparedNovelCache {
     const exactEvidence = new EvidenceAssertionStore(this.workspaceRoot);
     const evidenceBindings: EvidenceAssertionBindingSnapshot[] = [];
     for (const artifact of preparedArtifactDescriptors(preparedCanonical)) {
-      const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id);
+      const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id, artifact.kind === "initial-world" ? contentHash(artifact.payload) : undefined);
       if (!binding) continue;
       const artifactHash = contentHash(artifact.payload);
       if (binding.artifactHash !== artifactHash) {
@@ -995,7 +995,7 @@ export class PreparedNovelCache {
         reason: `Workspace has ${pending.length + pendingTitle + pendingCompilerMetadata} pending proposal(s) and ${branchIds.length} branch(es); cached baselines are restored only before local world evolution starts.`,
       };
     }
-    const current = await currentCanonical(this.workspaceRoot);
+    const current = await currentCanonical(this.workspaceRoot, bundle.source.id);
     const expected = bundle.canonical;
     const groups = [
       ["entity", current.entities, expected.entities, (item: { id: string }) => item.id],
@@ -1060,7 +1060,7 @@ export class PreparedNovelCache {
     if (canonicalJson(source?.titleInference ?? null) !== canonicalJson(bundle.source.titleInference ?? null)) {
       return "novel-title inference differs";
     }
-    const current = await currentCanonical(this.workspaceRoot);
+    const current = await currentCanonical(this.workspaceRoot, bundle.source.id);
     const fromSource = <T extends { id?: string; actorId?: string; evidence: readonly EvidenceRef[] }>(items: readonly T[]) =>
       items.filter((item) => {
         const matches = item.evidence.some((reference) => reference.span.sourceId === bundle.source.id);
@@ -1146,7 +1146,7 @@ export class PreparedNovelCache {
     const exactEvidence = new EvidenceAssertionStore(this.workspaceRoot);
     const evidenceBindings: EvidenceAssertionBindingSnapshot[] = [];
     for (const artifact of preparedArtifactDescriptors(bundle.canonical)) {
-      const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id);
+      const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id, artifact.kind === "initial-world" ? contentHash(artifact.payload) : undefined);
       if (!binding) continue;
       evidenceBindings.push(evidenceAssertionBindingSnapshotSchema.parse({
         artifactKind: artifact.kind,
@@ -1189,7 +1189,7 @@ export class PreparedNovelCache {
     const canonical = new CanonicalModelStore(this.workspaceRoot);
     const actors = new ActorModelStore(this.workspaceRoot);
     const possibilities = new PossibilityTemplateStore(this.workspaceRoot);
-    const currentBefore = await currentCanonical(this.workspaceRoot);
+    const currentBefore = await currentCanonical(this.workspaceRoot, bundle.source.id);
     if (exact) {
       const current = currentBefore!;
       const removeMissing = async <T extends { evidence: readonly { span: { sourceId: string } }[] }>(
@@ -1266,7 +1266,7 @@ export class PreparedNovelCache {
       ...preparedArtifactDescriptors(bundle.canonical).map((artifact) => [`${artifact.kind}/${artifact.id}`, artifact] as const),
     ]);
     for (const artifact of bindingKeys.values()) {
-      await exactEvidence.removeForArtifact(artifact.kind, artifact.id);
+      await exactEvidence.removeForArtifact(artifact.kind, artifact.id, artifact.kind === "initial-world" ? contentHash(artifact.payload) : undefined);
     }
     await exactEvidence.restoreBindings(snapshot.evidenceBindings);
     const chapterSplits = new ChapterSplitPlanStore(this.workspaceRoot);
@@ -1490,7 +1490,7 @@ async function pendingSourceCompilerMetadataCount(workspaceRoot: string, sourceI
   return annotations.length + entityResolutions.length + eventResolutions.length + accounting.length;
 }
 
-async function currentCanonical(workspaceRoot: string) {
+async function currentCanonical(workspaceRoot: string, sourceId: string) {
   const canonical = new CanonicalModelStore(workspaceRoot);
   const actors = new ActorModelStore(workspaceRoot);
   return {
@@ -1514,7 +1514,7 @@ async function currentCanonical(workspaceRoot: string) {
     normTemplates: await canonical.listNormTemplates(),
     processTemplates: await canonical.listProcessTemplates(),
     rules: await canonical.listRules(),
-    initialWorld: await new InitialWorldStore(workspaceRoot).get(),
+    initialWorld: await new InitialWorldStore(workspaceRoot).get(sourceId),
     goals: await actors.listGoals(),
     models: await actors.listModels(),
     possibilities: await new PossibilityTemplateStore(workspaceRoot).list(),
@@ -1581,7 +1581,7 @@ async function assertPreparedInitialWorldEvidence(
   const snapshotBinding = bundle.compilerSnapshot.evidenceBindings.find((candidate) =>
     candidate.artifactKind === "initial-world" && candidate.artifactId === "initial-world");
   const binding = snapshotBinding
-    ?? await new EvidenceAssertionStore(workspaceRoot).bindingForArtifact("initial-world", "initial-world");
+    ?? await new EvidenceAssertionStore(workspaceRoot).bindingForArtifact("initial-world", "initial-world", contentHash(initialWorld));
   if (!binding?.assertions.length) {
     throw new Error("Prepared structured opening context has no exact evidence binding.");
   }

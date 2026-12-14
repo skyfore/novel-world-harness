@@ -170,7 +170,7 @@ export async function inspectPreparation(
       next: `nwh audit --source ${source.id}`,
     };
   }
-  const initialWorld = await new InitialWorldStore(workspaceRoot).get();
+  const initialWorld = await new InitialWorldStore(workspaceRoot).get(source.id);
   if (!initialWorld || !initialWorld.evidence.some((reference) => reference.span.sourceId === source.id)) {
     return {
       ...shared,

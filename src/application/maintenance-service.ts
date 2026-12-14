@@ -274,7 +274,7 @@ export class MaintenanceApplicationService {
 
     const preparedRevisionIds = (await new PreparedNovelCache(this.root, this.options.cacheRoot).listRevisions(source)).map((item) => item.bundleHash).sort();
     const pinnedRevisionIds = await this.pinnedPreparedRevisions(sourceId);
-    const initialWorld = await new InitialWorldStore(this.root).get();
+    const initialWorld = await new InitialWorldStore(this.root).get(sourceId);
     return {
       canonicalIds: canonicalIds.sort(),
       actorIds,

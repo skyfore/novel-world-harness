@@ -235,7 +235,7 @@ export const compilerProposalSchemas = {
 } satisfies Record<CompilerProposalKind, z.ZodTypeAny>;
 
 export function compilerProposalLogicalIdentity(kind: CompilerProposalKind, payload: unknown): string | undefined {
-  if (kind === "initial-world") return "initial-world:singleton";
+  if (kind === "initial-world") return "initial-world:" + initialWorldSchema.parse(payload).evidence[0]!.span.sourceId;
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
   const record = payload as Record<string, unknown>;
   const logicalId = kind === "character-model" ? record.actorId : record.id;
@@ -291,7 +291,7 @@ export class CompilerProposalService {
       const canonical = new CanonicalModelStore(this.workspaceRoot);
       const current = await (kind === "canonical-event" ? canonical.getEvent((payload as CanonicalEvent).id)
         : kind === "event-execution" ? canonical.getEventExecution((payload as EventExecution).id)
-          : kind === "initial-world" ? new InitialWorldStore(this.workspaceRoot).get() : Promise.resolve(undefined))
+          : kind === "initial-world" ? new InitialWorldStore(this.workspaceRoot).get(initialWorldSchema.parse(payload).evidence[0]?.span.sourceId) : Promise.resolve(undefined))
         .catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return undefined; throw error; });
       const established = new Set(findKnowledgeDeltas(current).flatMap(item => item.delta.operations.map(operation => contentHash(operation))));
       for (const located of findKnowledgeDeltas(payload)) for (const operation of located.delta.operations) {

@@ -87,7 +87,7 @@ export async function createWorldBranch(
   });
   const canonicalInitial = seedPath
     ? null
-    : prepared?.bundle.canonical.initialWorld ?? await new InitialWorldStore(root).get();
+    : prepared?.bundle.canonical.initialWorld ?? await new InitialWorldStore(root).get(effectiveSourceId);
   if (seedPath && entryActorId) throw new Error("A character entry checkpoint cannot be combined with an explicit seed file.");
   if (entryActorId && !prepared) {
     throw new Error("Character-specific entry requires an active prepared novel revision.");

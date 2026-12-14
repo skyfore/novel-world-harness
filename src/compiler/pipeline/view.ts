@@ -92,7 +92,7 @@ export async function loadPipelineView(workspaceRoot: string, sourceId: string):
     canonical.listEventRelations(), canonical.listSpatialRelations(), canonical.listSceneOccurrences(), canonical.listEventFrames(), canonical.listSemanticEffects(),
     canonical.listPerceptionObservations(), canonical.listAcquisitions(), canonical.listUtteranceExpressions(), canonical.listEventExecutions(), canonical.listActionSchemas(),
     canonical.listActionConstraints(), canonical.listNormTemplates(), canonical.listProcessTemplates(), canonical.listRules(), actors.listGoals(), actors.listModels(),
-    new PossibilityTemplateStore(workspaceRoot).list(), new InitialWorldStore(workspaceRoot).get(),
+    new PossibilityTemplateStore(workspaceRoot).list(), new InitialWorldStore(workspaceRoot).get(sourceId),
   ]);
   const sourceEntities = fromSource(entities, sourceId);
   // Host-derived accounting: annotation coverage represents a unit; otherwise only an explicit model disposition closes it.

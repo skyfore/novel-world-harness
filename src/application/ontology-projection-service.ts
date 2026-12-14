@@ -579,7 +579,7 @@ export class OntologyProjectionService {
     ];
     // Branch views are pinned to their prepared snapshot. The mutable current
     // cache can belong to a later compiler revision, so it is never mixed in.
-    const initial = frame.scope.branchId ? null : await new InitialWorldStore(this.root).get();
+    const initial = frame.scope.branchId ? null : await new InitialWorldStore(this.root).get(frame.scope.sourceId);
     if (initial && initial.evidence.some((item) => item.span.sourceId === frame.source.id)) {
       artifacts.push(artifactNode("initial-world:current", "initial-world", "initial-world", "Opening world", "canonical", "canonical", initial, initial.evidence, frame, {
         operations: initial.delta.operations.length,

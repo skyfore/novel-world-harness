@@ -597,7 +597,7 @@ export async function auditCompiler(
     canon.listProcessTemplates(),
     canon.listSpatialRelations(),
     canon.listRules(),
-    new InitialWorldStore(workspaceRoot).get(),
+    new InitialWorldStore(workspaceRoot).get(options.sourceId),
     actorStore.listGoals(),
     actorStore.listModels(),
     new PossibilityTemplateStore(workspaceRoot).list(),
@@ -682,7 +682,7 @@ export async function auditCompiler(
     const result = await evidenceVerifier.verifyAll(artifact.evidence);
     invalidReferences += result.issues.length;
     for (const issue of result.issues) evidenceErrors.push({ artifact: artifact.name, code: issue.code, message: issue.message });
-    const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id);
+    const binding = await exactEvidence.bindingForArtifact(artifact.kind, artifact.id, artifact.kind === "initial-world" ? contentHash(artifact.payload) : undefined);
     if (!binding?.assertions.length) {
       missingExactBindings.push(`${artifact.kind}:${artifact.id}`);
       const entryIssues = entryArtifactEvidenceIssues(artifact.kind, artifact.payload, []);

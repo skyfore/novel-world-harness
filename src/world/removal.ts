@@ -207,12 +207,12 @@ export async function removeNovelAnalysis(
   }
 
   const initialWorldStore = new InitialWorldStore(root);
-  const initialWorld = await initialWorldStore.get();
+  const initialWorld = await initialWorldStore.get(sourceId);
   const removedInitialWorld = Boolean(initialWorld && containsSourceEvidence(initialWorld, sourceId));
   if (initialWorld && removedInitialWorld) {
     const evidence = withoutSourceEvidence(initialWorld, sourceId);
     if (evidence.length) await initialWorldStore.put({ ...initialWorld, evidence });
-    else await initialWorldStore.clear();
+    else await initialWorldStore.clear(sourceId);
   }
 
   const segments = new SegmentStore(root);

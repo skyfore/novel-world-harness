@@ -143,7 +143,7 @@ export class WorldContextStore {
     ]);
     const belongsToSource = (item: { evidence: readonly { span: { sourceId: string } }[] }) =>
       !sourceId || item.evidence.some((reference) => reference.span.sourceId === sourceId);
-    const initialWorld = await new InitialWorldStore(this.workspaceRoot).get();
+    const initialWorld = await new InitialWorldStore(this.workspaceRoot).get(sourceId);
     const artifacts: ScopedWorldArtifacts = {
       ...(initialWorld && belongsToSource(initialWorld) ? { initialWorld } : {}),
       entities: entities.filter(belongsToSource),

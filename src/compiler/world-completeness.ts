@@ -1,3 +1,4 @@
+import { AUTONOMOUS_BACKGROUND_KINDS } from "../world/model.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
 import { baseStructuralUnits } from "./structure.js";
 import { buildLexicalInventory, type LexicalInventory } from "./lexical-inventory.js";
@@ -414,8 +415,8 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
   // Events and beats.
   const allScenes = canonical.sceneOccurrences;
   const effectEvents = new Set([
-    ...canonical.semanticEffects.flatMap((item) => "eventId" in item && typeof item.eventId === "string" ? [item.eventId] : []),
-    ...canonical.eventExecutions.map((item) => item.canonicalEventId),
+    ...canonical.semanticEffects.map(item => item.canonicalEventId),
+    ...canonical.eventExecutions.filter(item => item.action || item.processRecoveries?.length).map(item => item.canonicalEventId),
   ]);
   const changing = events.filter((event) => event.observedOutcome.operations.length > 0
     || (event.observedKnowledge?.operations.length ?? 0) > 0 || effectEvents.has(event.id));
@@ -679,15 +680,19 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
   const effectfulIds = new Set(changing.map((event) => event.id));
   const rosterAgentEvents = new Set(canonical.eventParticipations.filter((item) => item.role === "agent" && rosterSet.has(item.entityId)).map((item) => item.eventId));
   const keyEvents = events.filter((event) => effectfulIds.has(event.id) && rosterAgentEvents.has(event.id));
-  const dependents = new Set(canonical.eventRelations.filter((relation) => ["cause", "enable", "motivate", "prevent"].includes(relation.type)).map((relation) => relation.toEventId));
+  const dependents = new Set(canonical.eventRelations.filter((relation) => relation.status !== "contested" && ["causes", "enables", "motivates", "prevents"].includes(relation.type)).map((relation) => relation.toEventId));
   const conditioned = (event: typeof events[number]) => event.preconditions.length > 0 || event.causalParents.length > 0 || dependents.has(event.id)
     || Boolean(disposed("causality.conditioned-key-events", `event:${event.id}`));
   const conditionedCount = keyEvents.filter(conditioned).length;
   const causalityStatus = rosterStatus(conditionedCount, keyEvents.length, targets.conditionedKeyEvents);
   measures.push(measure({ id: "causality.conditioned-key-events", layer: "causality", label: "key events (roster agent, non-empty effect) with a precondition, a typed causal dependency or a reviewed \"unconditioned\"", denominator: "roster",
     numerator: conditionedCount, total: keyEvents.length, target: targets.conditionedKeyEvents, ...(causalityStatus ? { status: causalityStatus } : {}) }));
-  const autonomous = canonical.normTemplates.length + canonical.processTemplates.length
-    + canonical.possibilities.filter((item) => JSON.stringify(item).match(/"(?:obligation|pressure|process|deadline|pursuit)"/u)).length;
+  const backgroundKinds = new Set<string>(AUTONOMOUS_BACKGROUND_KINDS);
+  const autonomous = canonical.normTemplates.filter(item => item.status === "supported" && item.evidence.length).length
+    + canonical.processTemplates.filter(item => item.evidence.length).length
+    + canonical.possibilities.filter(item => backgroundKinds.has(item.kind) && !item.canonicalEventId && item.evidence.length
+      && [item.proposedDelta, item.proposedKnowledge, item.proposedSemantics, item.proposedProcesses, item.proposedNorms]
+        .some(delta => delta?.operations.length)).length;
   measures.push(measure({ id: "possibility.autonomous-templates", layer: "possibility", label: "possibility templates that stay in force after divergence (norms, processes, obligations, pressures)", denominator: "internal",
     numerator: autonomous, total: autonomous, target: targets.autonomousTemplates, atLeast: true,
     note: `${canonical.normTemplates.length} norm templates, ${canonical.processTemplates.length} process templates, ${canonical.possibilities.length} possibility templates.` }));

@@ -16,13 +16,14 @@ it("records a blocked receipt and keeps the original exception as the cause", as
   expect(run.history.at(-1)).toMatchObject({ phase: "opening", status: "blocked", error: original.message });
 });
 
-it("runs certification and activation before declaring full completion, and revalidates phases on resume", async () => {
+it("runs cut admission and activation before declaring full completion, and revalidates phases on resume", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-lifecycle-")); roots.push(root);
   const store = new NovelCompilationRunStore(root), run = newNovelCompilationRun(source);
   const stages: string[] = [];
   await runNovelCompilation({ run, save: run => store.write(run), execute: async phase => { stages.push(phase); } });
   expect(stages).toEqual(FULL_COMPILATION_PHASES);
-  expect(stages).not.toContain("admit");
+  expect(stages.slice(-4)).toEqual(["closure", "admit", "activate", "branch"]);
+  expect(stages).not.toContain("certify");
   expect((await store.read(source.id))?.completed).toBe(true);
   const saved = (await store.read(source.id))!;
   const execute = vi.fn(async () => {});
@@ -31,9 +32,9 @@ it("runs certification and activation before declaring full completion, and reva
   expect(saved.id).toBe(run.id);
 });
 
-it.each(["gaps", "closure", "evaluation-plan", "evaluate", "certify"] as const)("retains the exact failure and stops before publication at %s", async failing => {
+it.each(["gaps", "closure", "admit", "evaluation-plan", "evaluate", "certify"] as const)("retains the exact failure and stops before publication at %s", async failing => {
   const run = newNovelCompilationRun(source), stages: string[] = [], snapshots: unknown[] = [];
-  await expect(runNovelCompilation({ run, save: async value => { snapshots.push(structuredClone(value)); },
+  await expect(runNovelCompilation({ run, ...(!FULL_COMPILATION_PHASES.includes(failing) ? { phase: failing } : {}), save: async value => { snapshots.push(structuredClone(value)); },
     execute: async phase => { stages.push(phase); if (phase === failing) throw new Error("Original host-review stop: requirement q-17"); },
   })).rejects.toThrow(`NOVEL_COMPILATION_BLOCKED [${failing}]`);
   expect(stages).not.toContain("activate");

@@ -3,8 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
 import { preparedSubjectHash } from "../compiler/certification.js";
-import { assertPlayableRevision, buildAdmissionManifest } from "../compiler/cut-admission.js";
-import { DEFAULT_MINIMUM_ADMISSION_TIER, tierAtLeast } from "../compiler/cut-admission-schema.js";
+import { assertPlayableRevision, admittedEntries } from "../compiler/cut-admission.js";
+import { DEFAULT_MINIMUM_ADMISSION_TIER } from "../compiler/cut-admission-schema.js";
 import { PiStageAgent, type StageAgent } from "../compiler/pipeline/agent.js";
 import { checkPipelineClosure } from "../compiler/pipeline/closure.js";
 import { pipelineContext, runGapLoop, runPipelineStage, type PipelineOptions } from "../compiler/pipeline/compile.js";
@@ -212,12 +212,7 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
       }
       case "closure": {
         const limit = run.limit ?? (await pipelineContext(pipeline)).limit;
-        let admission = null;
-        try {
-          const { bundle, baselineIssues } = await cache.repairCandidateSnapshot(source);
-          admission = await buildAdmissionManifest(bundle, { inputIssues: baselineIssues, probe: true });
-        } catch (error) { report(`Closure: no candidate bundle yet (${error instanceof Error ? error.message.slice(0, 300) : String(error)}).`); }
-        const closure = await checkPipelineClosure(root, source.id, limit, { admission });
+        const closure = await checkPipelineClosure(root, source.id, limit, { minimumAdmissionTier, cacheRoot: options.cacheRoot });
         run.closure = closure;
         await store.write(run);
         if (!closure.passed) throw new Error(`COMPILATION_CLOSURE_BLOCKED: ${closure.issues.slice(0, 20).join("; ")}`);
@@ -233,7 +228,9 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
       case "admit": {
         const admitted = await cache.admitCandidate(source, { minimumAdmissionTier });
         run.bundleHash = admitted.bundleHash!;
-        const entries = admitted.admission.cuts.flatMap((cut) => cut.actors.filter((actor) => tierAtLeast(actor.tier, minimumAdmissionTier)));
+        const frozen = await cache.loadRevision(source, run.bundleHash);
+        if (!frozen) throw new Error("CANDIDATE_REVISION_MISSING: cannot load the admitted revision.");
+        const entries = admittedEntries(frozen.bundle, minimumAdmissionTier);
         report(`Admitted revision ${run.bundleHash}: ${entries.length} cut x actor entr${entries.length === 1 ? "y" : "ies"}; activate with compile-novel activate.`);
         break;
       }

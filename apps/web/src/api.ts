@@ -43,6 +43,7 @@ import {
   sourceRegistrationRequestSchema,
   sourceRegistrationResultSchema,
   sourcePlayRoleListSchema,
+  sourceCutListSchema,
   startFreshPlayRequestSchema,
   startFreshPlayResultSchema,
   updatePlaySessionRequestSchema,
@@ -93,6 +94,7 @@ import {
   type ProposalStatus,
   type SceneNarrationRequest,
   type SourcePlayRoleList,
+  type SourceCutList,
   type StartFreshPlayRequest,
   type StartFreshPlayResult,
   type SourceRegistrationRequest,
@@ -153,6 +155,10 @@ export function fetchBootstrap(signal?: AbortSignal): Promise<BootstrapResponse>
 export function fetchCharacters(branchId: string, sourceId?: string, signal?: AbortSignal): Promise<PlayableCharacterList> {
   const query = sourceId ? `?sourceId=${encodeURIComponent(sourceId)}` : "";
   return request(`/api/v1/instances/${encodeURIComponent(branchId)}/characters${query}`, playableCharacterListSchema, { signal });
+}
+
+export function fetchSourceCuts(sourceId: string, signal?: AbortSignal): Promise<SourceCutList> {
+  return request("/api/v1/novels/" + encodeURIComponent(sourceId) + "/cuts", sourceCutListSchema, { signal });
 }
 
 export function fetchSourcePlayRoles(sourceId: string, signal?: AbortSignal): Promise<SourcePlayRoleList> {

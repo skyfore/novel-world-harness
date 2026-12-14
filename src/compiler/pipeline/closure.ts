@@ -1,6 +1,8 @@
 import { ProposalStore } from "../../world/canonical-model.js";
 import { validateSourceAnnotationClosure } from "../annotations.js";
-import type { AdmissionManifest } from "../cut-admission-schema.js";
+import { PreparedNovelCache } from "../prepared-cache.js";
+import { admissionManifestIssues, buildAdmissionManifest, admittedEntries } from "../cut-admission.js";
+import { playMinimum, type AdmissionTier, type AdmissionManifest } from "../cut-admission-schema.js";
 import type { CompletenessMeasure, WorldCompletenessReport } from "../world-completeness.js";
 import { PipelineStore } from "./store.js";
 import { loadPipelineView, measureView } from "./view.js";
@@ -17,8 +19,9 @@ export type PipelineClosure = {
   checkedAt: string;
   structural: { pendingProposals: number; annotationIssues: string[]; heldScopes: string[]; unfinishedScopes: string[] };
   completeness: { report: Pick<WorldCompletenessReport, "summary" | "policy" | "version">; gaps: Array<Pick<CompletenessMeasure, "id" | "numerator" | "total" | "note">>; unknown: Array<{ id: string; reason: string }> };
-  admission: { checked: boolean; admittedCuts: number; enterable: number; blocked: number } | null;
+  admission: { checked: boolean; admittedCuts: number; enterable: number; blocked: number; replayOnly: number; minimumTier: AdmissionTier; failures: Array<{ actorId: string; cutId: string; reasons: string[] }> } | null;
   issues: string[];
+  contentReady: boolean;
   passed: boolean;
 };
 
@@ -30,9 +33,27 @@ function unknownReason(measure: CompletenessMeasure, report: WorldCompletenessRe
   return null;
 }
 
-export async function checkPipelineClosure(root: string, sourceId: string, limit: number, options: { admission?: AdmissionManifest | null } = {}): Promise<PipelineClosure> {
+export async function checkPipelineClosure(root: string, sourceId: string, limit: number, options: { admission?: AdmissionManifest | null; minimumAdmissionTier?: AdmissionTier; cacheRoot?: string } = {}): Promise<PipelineClosure> {
   const view = await loadPipelineView(root, sourceId);
-  const admission = options.admission ?? null;
+  const threshold = playMinimum(options.minimumAdmissionTier);
+  let admission: AdmissionManifest | null = null;
+  const admissionIssues: string[] = [];
+  let entries: ReturnType<typeof admittedEntries> = [];
+  try {
+    if (options.admission === null) throw new Error("no candidate manifest");
+    const { bundle, baselineIssues } = await new PreparedNovelCache(root, options.cacheRoot).repairCandidateSnapshot(view.source);
+    if ((bundle.source.compiledThroughByte ?? view.source.bytes) !== Math.min(limit, view.source.bytes)) {
+      throw new Error("candidate and closure cover different reading ranges");
+    }
+    const checked = options.admission ?? await buildAdmissionManifest(bundle, { inputIssues: baselineIssues, probe: true });
+    const stale = admissionManifestIssues(bundle, checked);
+    if (stale.length) throw new Error(stale.join(", "));
+    admission = checked;
+    entries = admittedEntries({ ...bundle, admission }, threshold);
+    if (!entries.length) admissionIssues.push("no cut admits an entry at " + threshold + " or above");
+  } catch (error) {
+    admissionIssues.push("entry assessment unavailable: " + String(error).slice(0, 500));
+  }
   // With the candidate's admission manifest, enterability is measured, not left unknown.
   const report = measureView(view, { startByte: 0, endByte: limit }, admission ? { admission } : {});
   const pending = await new ProposalStore(root).list("pending", sourceId);
@@ -50,15 +71,20 @@ export async function checkPipelineClosure(root: string, sourceId: string, limit
     ...unfinished.map((id) => `scope ${id} unfinished`),
     ...gaps.map((item) => `gap ${item.id}: ${item.numerator}/${item.total}${item.id === "agency.speaking-enterable" && report.queues.speakingNotEnterable.length ? ` (not enterable: ${report.queues.speakingNotEnterable.slice(0, 10).join(", ")})` : ""}`),
     ...unknown.filter((item) => item.reason === null).map((item) => `unknown ${item.id} without a reason`),
-    ...(admission && !admission.cuts.some((cut) => cut.tier !== "blocked") ? ["no cut admits an entry"] : []),
+
   ];
   return {
     version: 1, sourceId, limit, checkedAt: new Date().toISOString(),
     structural: { pendingProposals: pending.length, annotationIssues, heldScopes: held, unfinishedScopes: unfinished },
     completeness: { report: { summary: report.summary, policy: report.policy, version: report.version }, gaps: gaps.map(({ id, numerator, total, note }) => ({ id, numerator, total, ...(note ? { note } : {}) })),
       unknown: unknown.map((item) => ({ id: item.id, reason: item.reason ?? "unexplained" })) },
-    admission: admission ? { checked: true, admittedCuts: admission.cuts.filter((cut) => cut.tier !== "blocked").length,
-      enterable: admission.cuts.reduce((total, cut) => total + cut.actors.filter((actor) => actor.tier !== "blocked").length, 0), blocked: admission.cuts.filter((cut) => cut.tier === "blocked").length } : null,
-    issues, passed: issues.length === 0,
+    admission: admission ? { checked: true, admittedCuts: new Set(entries.map(entry => entry.cut.cutId)).size,
+      enterable: entries.length, minimumTier: threshold,
+      failures: admission.cuts.flatMap(cut => cut.actors.filter(actor => actor.issues.length)
+        .map(actor => ({ actorId: actor.actorId, cutId: cut.cutId, reasons: actor.issues.map(issue => issue.message) }))).slice(0, 32),
+      replayOnly: admission.cuts.reduce((total, cut) => total + cut.actors.filter(actor => actor.tier === "replayable").length, 0),
+      blocked: admission.cuts.filter(cut => cut.tier === "blocked").length } : null,
+    contentReady: issues.length === 0,
+    issues: [...issues, ...admissionIssues], passed: issues.length === 0 && admissionIssues.length === 0,
   };
 }

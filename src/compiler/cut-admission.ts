@@ -1,3 +1,4 @@
+import { playMinimum } from "./cut-admission-schema.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -242,7 +243,9 @@ export function admissionManifestIssues(bundle: PreparedNovelBundle, manifest: A
 export function admittedEntries(bundle: PreparedNovelBundle, minimum: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER): Array<{ cut: CutAdmission; actor: ActorAdmission }> {
   const manifest = bundle.admission;
   if (!manifest || admissionManifestIssues(bundle, manifest).length) return [];
-  return manifest.cuts.flatMap((cut) => cut.tier === "blocked" ? [] : cut.actors.filter((actor) => tierAtLeast(actor.tier, minimum)).map((actor) => ({ cut, actor })));
+  const threshold = playMinimum(minimum);
+  return manifest.cuts.flatMap(cut => !tierAtLeast(cut.tier, threshold) ? []
+    : cut.actors.filter(actor => actor.entryCutHash && tierAtLeast(actor.tier, threshold)).map(actor => ({ cut, actor })));
 }
 
 /** Fail-closed gate for starting play at one cut as one actor. */
@@ -254,14 +257,19 @@ export function assertCutAdmission(bundle: PreparedNovelBundle, cutId: string, a
   if (cut.tier === "blocked") throw new Error(`CUT_NOT_ADMITTED: cut ${cutId} is blocked (${cut.blocking.map((issue) => issue.code).join(", ")})`);
   const actor = cut.actors.find((item) => item.actorId === actorId);
   if (!actor) throw new Error(`CUT_NOT_ADMITTED: ${actorId} has no admitted entry at cut ${cutId}`);
-  if (!tierAtLeast(actor.tier, minimum)) throw new Error(`CUT_NOT_ADMITTED: ${actorId} at cut ${cutId} is ${actor.tier}; ${minimum} is required (${actor.issues.map((issue) => issue.code).join(", ") || "no probe evidence"})`);
+  minimum = playMinimum(minimum);
+  if (!actor.entryCutHash || !tierAtLeast(cut.tier, minimum) || !tierAtLeast(actor.tier, minimum)) throw new Error(`CUT_NOT_ADMITTED: ${actorId} at cut ${cutId} is ${actor.tier}; ${minimum} is required (${actor.issues.map((issue) => issue.code).join(", ") || "no probe evidence"})`);
   return { cut, actor };
 }
 
 /** A revision is playable when it is fully certified or admits at least one entry at the minimum tier. */
 export function assertPlayableRevision(bundle: PreparedNovelBundle, minimum: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER): "certified" | "admitted" {
   let readinessError: unknown;
-  try { assertPreparedReadiness(bundle); return "certified"; } catch (error) { readinessError = error; }
+  try {
+    assertPreparedReadiness(bundle);
+    if (!bundle.admission || admittedEntries(bundle, minimum).length) return "certified";
+    readinessError = new Error("Certified revision has no matching live entry.");
+  } catch (error) { readinessError = error; }
   if (admittedEntries(bundle, minimum).length) return "admitted";
   const freshness = admissionManifestIssues(bundle, bundle.admission);
   throw new Error(`${readinessError instanceof Error ? readinessError.message : String(readinessError)}${freshness.length ? `; ${freshness.join("; ")}` : `; CUT_ADMISSION_EMPTY: no cut admits an entry at ${minimum} or above`}`);

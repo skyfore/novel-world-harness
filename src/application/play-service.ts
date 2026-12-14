@@ -240,7 +240,7 @@ export class PlayApplicationService {
         ...(cut.sceneId ? { sceneId: cut.sceneId } : {}), sceneIds: cut.sceneIds, index: cut.index, tier: cut.tier, blocking: cut.blocking,
         actors: cut.actors.map((actor) => ({
           actorId: actor.actorId, canonicalName: names.get(actor.actorId) ?? actor.actorId, tier: actor.tier, entryBasis: actor.entryBasis,
-          admitted: cut.tier !== "blocked" && tierAtLeast(actor.tier, minimumTier), ...(actor.entryCutHash ? { entryCutHash: actor.entryCutHash } : {}), issues: actor.issues,
+          admitted: Boolean(actor.entryCutHash) && tierAtLeast(cut.tier, minimumTier) && tierAtLeast(actor.tier, minimumTier), ...(actor.entryCutHash ? { entryCutHash: actor.entryCutHash } : {}), issues: actor.issues,
         })),
       })),
     });
@@ -250,9 +250,10 @@ export class PlayApplicationService {
     const workspace = await WorkspaceStore.create(this.root);
     const source = await workspace.getSource(sourceId);
     if (!source) throw this.sourceNotFound(sourceId);
+    const minimumAdmissionTier = await minimumAdmissionTierFor(this.root, this.options.configPath);
     let prepared;
     try {
-      prepared = await new PreparedNovelCache(this.root, this.options.preparedCacheRoot).loadFreshActive(source);
+      prepared = await new PreparedNovelCache(this.root, this.options.preparedCacheRoot).loadFreshActive(source, { minimumAdmissionTier });
     } catch (error) {
       throw webError(409, "FROZEN_BASE_NOT_READY", errorMessage(error), {
         kind: "after-refresh",
@@ -269,7 +270,7 @@ export class PlayApplicationService {
         maxAttempts: 1,
       });
     }
-    const roles = describePreparedRoles(prepared.bundle);
+    const roles = describePreparedRoles(prepared.bundle, prepared.bundle.readiness, minimumAdmissionTier);
     return sourcePlayRoleListSchema.parse({
       sourceId: source.id,
       sourceTitle: source.title,

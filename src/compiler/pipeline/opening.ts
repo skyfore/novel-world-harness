@@ -60,6 +60,8 @@ export const openingStage: StageDefinition = {
   prompt(ctx, view, scope, previous) {
     const text = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range));
     return [
+      "Record character.alive explicitly via operations for each actor whose life status the opening establishes. Cite what supports active life or death. A position, a mention or an absent death notice cannot settle it. Leave genuinely unresolved actors unplayable.",
+      'Example operation for a character acting at the cut: {"op":"set","entityId":"<id>","field":"character.alive","value":true}.',
       "Opening checkpoint: compile the initial world as it stands when the first scene begins. Who is present and how (physical, remote, mentioned…), where each present character is, any state the text establishes, and a short reader setup that withholds later outcomes. Cite the text. Use propose_initial_world, then finish_scope.",
       previous ? `Previous attempt failed: ${previous.checks.filter((check) => !check.passed).map((check) => `${check.id}: ${check.detail}`).join("; ")}` : "",
       "Entities:", ...view.bundle.canonical.entities.map((entity) => `${entity.id} (${entity.kind}) ${entity.canonicalName}`),

@@ -3,12 +3,12 @@ import { preparedSubjectHash, type NovelClosureAssessment } from "../compiler/ce
 import { admittedEntries, assertCutAdmission, assertPlayableRevision, DEFAULT_MINIMUM_ADMISSION_TIER, type AdmissionTier } from "../compiler/cut-admission.js";
 import { buildRoleRoster, majorRoleCandidates } from "../compiler/role-roster.js";
 import { contentHash } from "./canonical.js";
-import { deriveCharacterEntryOptions, deriveCharacterEntrySeed, deriveSceneEntrySeed } from "./entry-context.js";
+import { deriveCharacterEntryOptions, deriveCharacterEntrySeed, deriveSceneEntrySeed, type CharacterEntryOption } from "./entry-context.js";
 import { preparedPlayRoleSchema, type PreparedPlayRole } from "./play-role-schema.js";
 import { ENTRY_ACTION_WITNESS_VERSION, ENTRY_CONTRACT_VERSION } from "./entry-contract.js";
 
 /** One projection for CLI, Web and diagnostics; missing entries never shrink the roster. */
-export function describePreparedRoles(bundle: PreparedNovelBundle, assessment: NovelClosureAssessment | null = bundle.readiness): PreparedPlayRole[] {
+export function describePreparedRoles(bundle: PreparedNovelBundle, assessment: NovelClosureAssessment | null = bundle.readiness, minimumTier: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER): PreparedPlayRole[] {
   const snapshot = bundle.compilerSnapshot;
   const roster = snapshot.roleRoster ?? buildRoleRoster({ sourceId: bundle.source.id, sourceSha256: bundle.source.contentSha256,
     unitIds: snapshot.structure.baseUnitIds, entities: bundle.canonical.entities, annotations: snapshot.annotations, resolutions: snapshot.entityResolutions });
@@ -17,10 +17,10 @@ export function describePreparedRoles(bundle: PreparedNovelBundle, assessment: N
   const entries = deriveCharacterEntryOptions(bundle);
   const current = assessment?.subjectSnapshotHash === preparedSubjectHash(bundle) && assessment.playability?.rosterHash === contentHash(roster)
     && assessment.playability.contractVersion === ENTRY_CONTRACT_VERSION;
-  const admitted = assessment?.fullNovelReady ? new Map<string, { cutId: string; entryCutHash?: string }>() : admittedCharacterEntries(bundle, DEFAULT_MINIMUM_ADMISSION_TIER);
+  const admitted = admittedCharacterEntries(bundle, minimumTier);
   return candidates.map((candidate) => {
-    const entry = entries.find((option) => option.actorId === candidate.entityId);
     const admittedEntry = candidate.entityId ? admitted.get(candidate.entityId) : undefined;
+    const entry = admittedEntry?.option ?? entries.find(option => option.actorId === candidate.entityId);
     if (entry && admittedEntry?.entryCutHash) {
       // A cut-admitted first entry is playable without full-novel certification (D1).
       return preparedPlayRoleSchema.parse({ id: candidate.entityId, rosterEntryId: candidate.id, actorId: candidate.entityId, canonicalName: candidate.name,
@@ -33,7 +33,8 @@ export function describePreparedRoles(bundle: PreparedNovelBundle, assessment: N
     else if (!probe) issues.push({ code: "ROLE_NOT_CERTIFIED", message: "This role has no entry certification" });
     else if (probe.status === "ready" && probe.actionWitness?.version !== ENTRY_ACTION_WITNESS_VERSION)
       issues.push({ code: "ENTRY_ACTION_CONTRACT_STALE", message: "Re-evaluate the entry action under the player's current scope" });
-    if (!assessment?.fullNovelReady) issues.push({ code: "NOVEL_NOT_CERTIFIED", message: "Complete the novel's independent semantic and live play evaluation before starting a new playthrough" });
+    if (bundle.admission) issues.push({ code: "ROLE_NOT_ADMITTED", message: "No active admission for this role at the required tier" });
+    else if (!assessment?.fullNovelReady) issues.push({ code: "NOVEL_NOT_CERTIFIED", message: "Complete the novel's independent semantic and live play evaluation before starting a new playthrough" });
     if (!entry) issues.push({ code: "ROLE_ENTRY_MISSING", message: "No grounded historical entry is available" });
     return preparedPlayRoleSchema.parse({ id: candidate.entityId ?? candidate.id, rosterEntryId: candidate.id,
       ...(candidate.entityId ? { actorId: candidate.entityId } : {}), canonicalName: candidate.name,
@@ -50,30 +51,41 @@ export function describePreparedRoles(bundle: PreparedNovelBundle, assessment: N
  * admitted at the minimum tier.
  */
 export function certifiedEntryOptions(bundle: PreparedNovelBundle, minimumTier: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER) {
-  if (assertPlayableRevision(bundle, minimumTier) === "certified") {
+  if (assertPlayableRevision(bundle, minimumTier) === "certified" && !bundle.admission) {
     const ready = new Set(describePreparedRoles(bundle).filter((role) => role.status === "ready").map((role) => role.actorId));
     return deriveCharacterEntryOptions(bundle).filter((entry) => ready.has(entry.actorId));
   }
   const admitted = admittedCharacterEntries(bundle, minimumTier);
-  return deriveCharacterEntryOptions(bundle).filter((entry) => admitted.has(entry.actorId));
+  return [...admitted.values()].map(entry => entry.option);
 }
 
 /** Checked immediately before Genesis as well as at role selection. */
 export function requireCertifiedEntry(bundle: PreparedNovelBundle, actorId: string, expectedEntryCutHash?: string, minimumTier: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER) {
   if (!certifiedEntryOptions(bundle, minimumTier).some((entry) => entry.actorId === actorId)) throw new Error(`MAJOR_ROLE_NOT_CERTIFIED: ${actorId} has no certified or admitted entry in this revision`);
-  const seed = deriveCharacterEntrySeed(bundle, actorId);
   const admitted = admittedCharacterEntries(bundle, minimumTier).get(actorId);
-  if (admitted && admitted.entryCutHash !== seed.cut.hash) throw new Error("ENTRY_CUT_STALE: the admitted entry was probed at a different cut. Re-admit the revision before starting play.");
+  if (admitted) return requireAdmittedSceneEntry(bundle, admitted.cutId, actorId, expectedEntryCutHash, minimumTier);
+  const seed = deriveCharacterEntrySeed(bundle, actorId);
   if (expectedEntryCutHash && seed.cut.hash !== expectedEntryCutHash) throw new Error("ENTRY_CUT_STALE: the selected historical cut changed. Refresh the role list and copy entryCutHash before retrying once.");
   return seed;
 }
 
-/** Admitted opening/checkpoint entries per actor (derived scene entries are started by cut). */
-function admittedCharacterEntries(bundle: PreparedNovelBundle, minimumTier: AdmissionTier): Map<string, { cutId: string; entryCutHash?: string }> {
-  const entries = new Map<string, { cutId: string; entryCutHash?: string }>();
+/** Keep the first admitted cut per actor, even when earlier checkpoints failed. */
+function admittedCharacterEntries(bundle: PreparedNovelBundle, minimumTier: AdmissionTier) {
+  const entries = new Map<string, { cutId: string; entryCutHash: string; option: CharacterEntryOption }>();
+  if (!bundle.admission) return entries;
+  const people = new Map(bundle.canonical.entities.map(entity => [entity.id, entity]));
+  const events = new Map(bundle.canonical.events.map(event => [event.id, event]));
+  const openings = new Map(deriveCharacterEntryOptions(bundle).filter(option => option.entry.kind === "opening").map(option => [option.actorId, option]));
   for (const { cut, actor } of admittedEntries(bundle, minimumTier)) {
-    if (actor.entryBasis === "derived" || entries.has(actor.actorId)) continue;
-    entries.set(actor.actorId, { cutId: cut.cutId, ...(actor.entryCutHash ? { entryCutHash: actor.entryCutHash } : {}) });
+    const person = people.get(actor.actorId), event = events.get(cut.beforeEventId);
+    if (entries.has(actor.actorId) || !actor.entryCutHash || person?.kind !== "character" || !event) continue;
+    const option: CharacterEntryOption | undefined = actor.entryBasis === "opening" ? openings.get(actor.actorId) : {
+      actorId: actor.actorId, canonicalName: person.canonicalName, aliases: person.aliases,
+      entry: { kind: "canonical-scene", actorId: actor.actorId, discourseOrder: cut.index, storyTime: event.storyTime,
+        title: person.canonicalName + (actor.entryBasis === "checkpoint" ? " 的亲历场景" : " 的场景入场"),
+        canonicalEventId: event.id, evidence: event.evidence },
+    };
+    if (option) entries.set(actor.actorId, { cutId: cut.cutId, entryCutHash: actor.entryCutHash, option });
   }
   return entries;
 }

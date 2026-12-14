@@ -6,6 +6,11 @@ export const admissionTierSchema = z.enum(ADMISSION_TIERS);
 export type AdmissionTier = z.infer<typeof admissionTierSchema>;
 export const DEFAULT_MINIMUM_ADMISSION_TIER: AdmissionTier = "enterable";
 
+/** Replay-only cuts cannot supply an autonomous play session, even under a loose configuration. */
+export function playMinimum(tier: AdmissionTier = DEFAULT_MINIMUM_ADMISSION_TIER): AdmissionTier {
+  return tierAtLeast(tier, "enterable") ? tier : "enterable";
+}
+
 export function tierAtLeast(tier: AdmissionTier, minimum: AdmissionTier): boolean {
   return ADMISSION_TIERS.indexOf(tier) >= ADMISSION_TIERS.indexOf(minimum);
 }

@@ -98,6 +98,7 @@ export async function createWorldBranch(
       ? requireAdmittedSceneEntry(prepared.bundle, options.entryCutId, entryActorId, expectedEntryCutHash, minimumAdmissionTier)
       : requireCertifiedEntry(prepared.bundle, entryActorId, expectedEntryCutHash, minimumAdmissionTier)
     : undefined;
+  const entryCutId = options.entryCutId ?? (entrySeed && "cutId" in entrySeed && typeof entrySeed.cutId === "string" ? entrySeed.cutId : undefined);
   if (!seedPath && !canonicalInitial) {
     throw new Error("No accepted initial world. Review and accept an initial-world proposal before creating a playable branch, or pass --seed explicitly.");
   }
@@ -155,7 +156,7 @@ export async function createWorldBranch(
     },
     seedPath ? {} : {
       ...(entryActorId ? { entryActorId } : {}),
-      ...(options.entryCutId ? { entryCutId: options.entryCutId } : {}),
+      ...(entryCutId ? { entryCutId } : {}),
       ...((entrySeed?.projectionSeed ?? canonicalInitial?.projectionSeed) ? { projectionSeed: entrySeed?.projectionSeed ?? canonicalInitial?.projectionSeed } : {}),
       ...(entrySeed
         ? { realizesCanonicalEventIds: entrySeed.realizesCanonicalEventIds }

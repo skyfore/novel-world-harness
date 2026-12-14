@@ -159,7 +159,7 @@ export async function scenedWorkspace(text = BELL_TOWER) {
 }
 
 /** World script: a stated route for each location, a reviewed unconditioned key event, and one source-statement norm. */
-export function worldScript() {
+export function worldScript(gateDeadline = false) {
   return async (input: StageAgentInput, call: ScriptedCall) => {
     const items = [...input.prompt.matchAll(/^((?:location|key-event|autonomy|pair|actor|lore|knowledge):[^:\s]+):/gmu)].map((match) => match[1]!);
     const found = await must(call, "search_source", { query: "走向北门" });
@@ -171,6 +171,22 @@ export function worldScript() {
       } else if (item.startsWith("key-event:")) {
         await must(call, "record_dispositions", { items: [{ measure: "causality.conditioned-key-events", subject: item.replace("key-event:", "event:"), verdict: "unconditioned", rationale: "Nothing in the text gates the walk." }] });
       } else if (item.startsWith("autonomy:")) {
+        if (gateDeadline) {
+          const closing = (await must(call, "search_source", { query: "钟响北门就关" })).units[0];
+          const proposed = await must(call, "propose_artifacts", { items: [{ kind: "possibility", payload: {
+            id: "seventh-bell-closing", kind: "environmental", title: "第七声钟响，北门关闭", participants: ["loc-north-gate"],
+            pressure: 1, relevance: 1, causalParents: [], preconditions: [], blockers: [],
+            proposedDelta: { version: 1, operations: [{ op: "set", entityId: "loc-north-gate", field: "location.open", value: false }] },
+          }, evidence: [{ unit: closing.unit, text: "钟响北门就关" }] }, {
+            kind: "character-goal", payload: {
+              id: "lin-get-out", actorId: "char-lin-qi", description: "趁北门未关出城", priority: 1, requiresKnowledge: [],
+              candidateAction: { title: "林岐决定赶往北门", preconditions: [], proposedDelta: { version: 1,
+                operations: [{ op: "set", entityId: "char-lin-qi", field: "character.plan", value: "趁北门未关出城" }] } },
+            }, evidence: [{ unit: closing.unit, text: "钟响北门就关" }, { unit: walk.unit, text: "走向北门" }],
+          }] });
+          if (proposed.convergenceIssues.length) throw new Error(JSON.stringify(proposed.convergenceIssues));
+          continue;
+        }
         const hurry = (await must(call, "search_source", { query: "快走" })).units[0];
         await must(call, "propose_artifacts", { items: [{ kind: "norm-template", payload: { ontologyVersion: "norm-template-v1", id: "norm-leave-before-seventh-bell", name: "Leave before the seventh bell", modality: "obligation",
           actionPattern: { kind: "schema", schemaId: "base-action-move" }, appliesWhen: [], exceptions: [], reparations: [], priority: 1, defeasible: true, overridesTemplateIds: [], status: "supported", visibility: "public", knownByClaimIds: [],
@@ -182,9 +198,9 @@ export function worldScript() {
 }
 
 /** One agent for the whole chain: dispatch the bell-tower scripts by stage. */
-export function bellTowerAgent() {
+export function bellTowerAgent(gateDeadline = false) {
   const scripts: Record<string, (input: StageAgentInput, call: ScriptedCall) => Promise<void>> = {
-    census: censusScript(), observation: observationScript(), identity: identityScriptFor(), scenes: scenesScript(), world: worldScript(),
+    census: censusScript(), observation: observationScript(), identity: identityScriptFor(), scenes: scenesScript(), world: worldScript(gateDeadline),
     roster: async (input, call) => {
       const ids = [...input.prompt.matchAll(/^(char-[\w-]+) \|/gmu)].map((match) => match[1]!);
       await must(call, "review_roster", { majors: ids, missing: [], rationale: "Both drive the only scene." });
@@ -194,6 +210,7 @@ export function bellTowerAgent() {
       const first = unitsOf(input.prompt).find((line) => line.text.startsWith("林岐站在"));
       const units = first ? [first] : (await must(call, "search_source", { query: "林岐站在" })).units.map((unit: { unit: string; text: string }) => ({ unit: unit.unit, text: unit.text }));
       await must(call, "propose_initial_world", { readerSetup: "第七声钟将响，林岐守在钟楼下。", presence: [{ entity: "char-lin-qi", mode: "physical" }], positions: [{ entity: "char-lin-qi", location: "loc-bell-tower" }],
+        operations: [{ op: "set", entityId: "char-lin-qi", field: "character.alive", value: true }],
         evidence: [{ unit: units[0].unit, text: "林岐站在钟楼下" }] });
       await call("finish_scope", {});
     },

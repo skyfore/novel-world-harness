@@ -5,16 +5,15 @@ import { z } from "zod";
 import { worldStorageRoot } from "../world/paths.js";
 
 /**
- * Slim compile chain (iteration 02, design 5.1). `admit` publishes a
- * cut-admitted revision (iteration 01) and is run explicitly; the default
- * full run goes through the certification track to a playable branch.
+ * A normal run proves individual entry cuts and pins a branch. Independent
+ * evaluation and full-novel certification remain explicitly selectable phases.
  */
 export const NOVEL_COMPILATION_PHASES = [
   "source", "census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps", "closure",
   "archive", "admit", "evaluation-plan", "evaluate", "certify", "activate", "branch",
 ] as const;
 export type NovelCompilationPhase = typeof NOVEL_COMPILATION_PHASES[number];
-export const FULL_COMPILATION_PHASES = NOVEL_COMPILATION_PHASES.filter((phase) => phase !== "admit");
+export const FULL_COMPILATION_PHASES = NOVEL_COMPILATION_PHASES.filter(phase => !["archive", "evaluation-plan", "evaluate", "certify"].includes(phase));
 export const PIPELINE_PHASES = ["census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const safeId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);

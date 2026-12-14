@@ -19,6 +19,7 @@ import { minimumAdmissionTierFor } from "../config/load.js";
 import {
   deriveCharacterEntryOptions,
   deriveCharacterEntrySeed,
+  deriveSceneEntrySeed,
   type CharacterEntryOption,
   type ReaderEntryContext,
 } from "./entry-context.js";
@@ -307,7 +308,14 @@ export async function choosePlayExperience(
         ? branchPrepared
         : await new PreparedNovelCache(root, options.preparedCacheRoot)
           .loadRevision(source, selectedInstance.preparedRevisionHash);
-      if (pinned) selection.readerContext = deriveCharacterEntrySeed(pinned.bundle, character).readerContext;
+      if (pinned) {
+        const branch = await new BranchStore(root).read(branchId);
+        if (!branch.entryActorId || branch.entryActorId === character) {
+          selection.readerContext = (branch.entryCutId
+            ? deriveSceneEntrySeed(pinned.bundle, branch.entryCutId, character)
+            : deriveCharacterEntrySeed(pinned.bundle, character)).readerContext;
+        }
+      }
     } catch {
       // Replay remains available even when a legacy pinned bundle cannot supply
       // the newer reader-context contract.

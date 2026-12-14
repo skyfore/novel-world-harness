@@ -15,8 +15,10 @@ describe("pipeline end to end", () => {
     const agent = bellTowerAgent();
     const result = await runPipeline({ root: workspace.root, source: workspace.source, agent, generatedBy: { provider: "test", model: "scripted" } });
     expect(result.stages.flatMap((stage) => stage.held)).toEqual([]);
-    expect(result.closure.issues).toEqual([]);
-    expect(result.closure.passed).toBe(true);
+    expect(result.closure.issues).toEqual(["no cut admits an entry at enterable or above"]);
+    expect(result.closure.contentReady).toBe(true);
+    expect(result.closure.admission).toMatchObject({ enterable: 0, replayOnly: 2 });
+    expect(result.closure.passed).toBe(false);
     const report = measureView(await loadPipelineView(workspace.root, workspace.source.id));
     expect(report.summary.gap).toBe(0);
     expect(agent.runs.map((run) => run.stage)).toEqual(expect.arrayContaining(["census", "observation", "identity", "scenes", "world", "roster", "opening"]));
@@ -24,7 +26,7 @@ describe("pipeline end to end", () => {
     const before = agent.runs.length;
     const again = await runPipeline({ root: workspace.root, source: workspace.source, agent });
     expect(agent.runs.length).toBe(before);
-    expect(again.closure.passed).toBe(true);
+    expect(again.closure).toMatchObject({ contentReady: true, passed: false });
   });
 });
 
@@ -56,7 +58,7 @@ describe("pipeline end to end on the representative micro novels", () => {
       expect(result.stages.find((stage) => stage.stage === "identity")!.held).toEqual([]);
       // Closure is honest: it passes only with no issue, and every issue names a measure gap, a held scope or an unexplained unknown.
       expect(result.closure.passed).toBe(result.closure.issues.length === 0);
-      for (const issue of result.closure.issues) expect(issue).toMatch(/^(?:gap |scope .* held|unknown .* without a reason)/u);
+      for (const issue of result.closure.issues) expect(issue).toMatch(/^(?:gap |scope .* held|no cut admits an entry|unknown .* without a reason)/u);
       const report = measureView(await loadPipelineView(workspace.root, workspace.source.id));
       expect(report.measures.find((item) => item.id === "observation.speech-annotated")!.status).toMatch(/satisfied|unknown/u);
       expect(report.measures.find((item) => item.id === "identity.mentions-resolved")!.status).toBe("satisfied");

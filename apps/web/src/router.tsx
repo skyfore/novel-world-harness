@@ -27,6 +27,7 @@ import {
   fetchPlaySession,
   fetchPreparation,
   fetchSourcePlayRoles,
+  fetchSourceCuts,
   fetchTraceRuns,
   forkInstance,
   loginProvider,
@@ -544,7 +545,7 @@ function DashboardPage() {
               <li><span className="workflow-node"><Icon name="layers" size={17} /></span><div><strong>{t("Compile & review")}</strong><p>{t("Ground the world in evidence and check it for play.")}</p></div></li>
               <li><span className="workflow-node"><Icon name="branch" size={17} /></span><div><strong>{t("Enter the story")}</strong><p>{t("Choose a character. Take a new direction.")}</p></div></li>
             </ol>
-            <div className="workflow-note"><Icon name="check" size={15} /><span>{t("Play opens after world certification.")}</span></div>
+            <div className="workflow-note"><Icon name="check" size={15} /><span>{t("Play opens when a character has a verified starting scene.")}</span></div>
           </section>
           {recentInstances.length > 0 && <section className="recent-worlds"><div className="section-title"><h2>{t("Recent instances")}</h2><Icon name="branch" size={16} /></div>{recentInstances.map((instance) => <Link key={instance.branchId} to="/instances/$branchId" params={{ branchId: instance.branchId }}><span className="world-dot" /><span><strong>{instance.name}</strong><small>{instance.sourceTitle ?? instance.branchId}</small></span><span>{t("Step")} {instance.logicalStep}</span></Link>)}</section>}
           {!configuredProviders && <Link to="/settings/models" className="provider-setup"><Icon name="sliders" size={19} /><div><strong>{t("Connect a model provider")}</strong><p>{t("Set up a model for compilation and narration.")}</p></div><Icon name="arrow" size={16} /></Link>}
@@ -652,7 +653,22 @@ function NovelPlayLauncher({
     queryFn: ({ signal }) => fetchSourcePlayRoles(novel.id, signal),
     enabled: open,
   });
+  const cuts = useQuery({
+    queryKey: ["source-cuts", novel.id, roles.data?.preparedRevisionHash],
+    queryFn: ({ signal }) => fetchSourceCuts(novel.id, signal),
+    enabled: open && Boolean(roles.data),
+    retry: false,
+  });
   const selectedRole = roles.data?.roles.find((role) => role.id === actorId);
+  const [chosenCut, setChosenCut] = useState("");
+  const entries = cuts.data && cuts.data.preparedRevisionHash === roles.data?.preparedRevisionHash
+    ? cuts.data.cuts.flatMap(cut => {
+      const actor = cut.actors.find(actor => actor.actorId === actorId && actor.admitted);
+      return actor?.entryCutHash ? [{ cutId: cut.cutId, index: cut.index, entryCutHash: actor.entryCutHash }] : [];
+    }) : [];
+  const selectedEntry = entries.find(entry => entry.cutId === chosenCut)
+    ?? entries.find(entry => entry.entryCutHash === selectedRole?.entryCutHash);
+  useEffect(() => setChosenCut(""), [open, actorId, roles.data?.preparedRevisionHash]);
   const filterRoles = (value: string) => roles.data?.roles.filter((role) => {
     const query = value.normalize("NFKC").trim().toLocaleLowerCase();
     if (!query) return true;
@@ -665,7 +681,8 @@ function NovelPlayLauncher({
       sourceId: novel.id,
       preparedRevisionHash: roles.data!.preparedRevisionHash,
       actorId,
-      entryCutHash: selectedRole!.entryCutHash!,
+      entryCutHash: selectedEntry?.entryCutHash ?? selectedRole!.entryCutHash!,
+      ...(selectedEntry ? { cutId: selectedEntry.cutId } : {}),
       clientRequestId: requestId("start-fresh-play"),
     }, csrfToken),
     onSuccess: async (result) => {
@@ -753,6 +770,14 @@ function NovelPlayLauncher({
                   ))}
                 </div> : <EmptyState title={t("No matching role")} body={t("Try a character name, alias, or compiled entity ID.")} />}
               </section>
+              {entries.length > 1 && <label className="field">
+                <span>{t("Starting scene")}</span>
+                <select value={selectedEntry?.cutId ?? ""} onChange={event => setChosenCut(event.target.value)} disabled={startMutation.isPending}>
+                  {entries.map((entry, index) => <option key={entry.cutId} value={entry.cutId}>
+                    {t("Scene")} {index + 1} · {t("Event")} {entry.index + 1}
+                  </option>)}
+                </select>
+              </label>}
               {startMutation.error && <InlineError error={startMutation.error} />}
             </> : <EmptyState title={t("No grounded play role")} body={t("Compile and publish a frozen base with at least one embodied character entry before starting play.")} />}
             {sourceSessions.length > 0 && <section className="novel-play-saved-list" aria-label={t("Continue existing playthroughs")}>

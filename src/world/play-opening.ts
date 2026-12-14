@@ -31,7 +31,7 @@ import { modelVisibleRelationshipOntology, type ModelVisibleRelationshipOntology
 import type { SpatialDuration } from "./spatial-ontology.js";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
 import { WorkspaceStore } from "../storage/workspace-store.js";
-import { deriveCharacterEntrySeed, type ReaderEntryContext } from "./entry-context.js";
+import { deriveCharacterEntrySeed, deriveSceneEntrySeed, type ReaderEntryContext } from "./entry-context.js";
 import type { Branch } from "./model.js";
 import type { RuntimeContextFact, RuntimeContextSupplement, RuntimeNarrativeContext } from "./runtime-context.js";
 
@@ -435,7 +435,9 @@ async function readerNarrativePreludeForBranch(
     const prepared = await new PreparedNovelCache(root, preparedCacheRoot)
       .loadRevision(source, branch.preparedRevisionHash);
     if (!prepared) return undefined;
-    const entry = deriveCharacterEntrySeed(prepared.bundle, actorId).readerContext;
+    const entry = (branch.entryCutId
+      ? deriveSceneEntrySeed(prepared.bundle, branch.entryCutId, actorId)
+      : deriveCharacterEntrySeed(prepared.bundle, actorId)).readerContext;
     if (branch.entryActorId ? branch.entryActorId !== actorId : entry.entryKind !== "opening") return undefined;
     return readerNarrativePrelude(entry);
   } catch {

@@ -545,7 +545,7 @@ export class PreparedNovelCache {
     const candidate = await this.buildBundle(source, identity, options);
     const bundle = preparedNovelBundleSchema.parse({ ...candidate, readiness: await assessNovelClosure(this.workspaceRoot, candidate) });
     assertPreparedReadiness(bundle);
-    return this.publishBundle(source, identity, bundle, false);
+    return this.publishBundle(source, identity, { ...bundle, admission: await buildAdmissionManifest(bundle) }, false);
   }
 
   async publish(
@@ -575,7 +575,7 @@ export class PreparedNovelCache {
     if (options.allowSemanticDebtForRollback) return this.publishBundle(source, identity, candidate, false);
     const bundle = preparedNovelBundleSchema.parse({ ...candidate, readiness: await assessNovelClosure(this.workspaceRoot, candidate) });
     assertPreparedReadiness(bundle);
-    return this.publishBundle(source, identity, bundle);
+    return this.publishBundle(source, identity, { ...bundle, admission: await buildAdmissionManifest(bundle) });
   }
 
   private async publishBundle(

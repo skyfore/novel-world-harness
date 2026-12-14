@@ -7,7 +7,7 @@ import { readSourceMaterial } from "../storage/source-material-store.js";
 import type { SourceDocument } from "../storage/workspace-store.js";
 import { canonicalJson } from "../world/canonical.js";
 import { idSchema, textAnchorSchema } from "../world/model.js";
-import { textAnchorForByteRange } from "./text-anchors.js";
+import { sourceAnchorReader } from "./text-anchors.js";
 
 export const STRUCTURE_VERSION = 1 as const;
 
@@ -92,13 +92,14 @@ export async function materializeSourceStructure(
   source: SourceDocument,
 ): Promise<SourceStructureManifest> {
   const bytes = await readSourceMaterial(workspaceRoot, source);
+  const anchor = sourceAnchorReader(source.id, bytes);
   const rootId = unitId(source.id, "work", 0, bytes.byteLength);
   const units: StructuralUnit[] = [{
     version: 1,
     id: rootId,
     sourceId: source.id,
     kind: "work",
-    anchor: textAnchorForByteRange(source.id, bytes, 0, bytes.byteLength),
+    anchor: anchor(0, bytes.byteLength),
     ordinal: 0,
     proposedBy: "deterministic",
     confidence: 1,
@@ -115,7 +116,7 @@ export async function materializeSourceStructure(
         sourceId: source.id,
         kind: "non-scene",
         parentId: rootId,
-        anchor: textAnchorForByteRange(source.id, bytes, span.startByte, span.endByte),
+        anchor: anchor(span.startByte, span.endByte),
         ordinal: ordinal++,
         proposedBy: "deterministic",
         confidence: 1,
@@ -131,7 +132,7 @@ export async function materializeSourceStructure(
       sourceId: source.id,
       kind: "paragraph",
       parentId: rootId,
-      anchor: textAnchorForByteRange(source.id, bytes, span.startByte, span.endByte),
+      anchor: anchor(span.startByte, span.endByte),
       ordinal: ordinal++,
       proposedBy: "deterministic",
       confidence: 1,
@@ -145,7 +146,7 @@ export async function materializeSourceStructure(
         sourceId: source.id,
         kind: "sentence",
         parentId: paragraphId,
-        anchor: textAnchorForByteRange(source.id, bytes, sentence.startByte, sentence.endByte),
+        anchor: anchor(sentence.startByte, sentence.endByte),
         ordinal: ordinal++,
         proposedBy: "deterministic",
         confidence: 1,
@@ -247,10 +248,10 @@ export function validateSourceStructure(value: unknown): SourceStructureManifest
       throw new Error(`Base structural unit ${id} has non-base kind ${unit.kind}.`);
     }
     return unit;
-  }).sort((left, right) => left.anchor.startByte - right.anchor.startByte);
-  for (const id of baseIds) {
-    if (manifest.units.some((unit) => unit.parentId === id)) {
-      throw new Error(`Base structural unit ${id} cannot have structural children.`);
+  });
+  for (const unit of manifest.units) {
+    if (unit.parentId && baseIds.has(unit.parentId)) {
+      throw new Error(`Base structural unit ${unit.parentId} cannot have structural children.`);
     }
   }
   let cursor = 0;
@@ -313,6 +314,13 @@ function paragraphSpans(bytes: Buffer): ByteSpan[] {
 function sentenceSpans(paragraph: Buffer, globalStartByte: number): Array<{ startByte: number; endByte: number }> {
   const text = paragraph.toString("utf8");
   const spans: Array<{ startByte: number; endByte: number }> = [];
+  let byte = globalStartByte;
+  const finish = (stop: number) => {
+    const endByte = byte + Buffer.byteLength(text.slice(start, stop), "utf8");
+    spans.push({ startByte: byte, endByte });
+    start = stop;
+    byte = endByte;
+  };
   const terminators = new Set([".", "?", "!", "。", "？", "！", "…"]);
   const closers = new Set(["\"", "'", "”", "’", "」", "』", "》", "】", "）", ")", "]"]);
   let start = 0;
@@ -334,17 +342,10 @@ function sentenceSpans(paragraph: Buffer, globalStartByte: number): Array<{ star
       if (!/\s/u.test(next)) break;
       index += next.length;
     }
-    spans.push(characterSpan(text, start, index, globalStartByte));
-    start = index;
+    finish(index);
   }
-  if (start < text.length) spans.push(characterSpan(text, start, text.length, globalStartByte));
+  if (start < text.length) finish(text.length);
   return spans;
-}
-
-function characterSpan(text: string, start: number, end: number, globalStartByte: number) {
-  const localStart = Buffer.byteLength(text.slice(0, start), "utf8");
-  const localEnd = localStart + Buffer.byteLength(text.slice(start, end), "utf8");
-  return { startByte: globalStartByte + localStart, endByte: globalStartByte + localEnd };
 }
 
 function isBlank(bytes: Buffer): boolean {

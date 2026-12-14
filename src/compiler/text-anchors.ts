@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { ToolDiagnosticError } from "../agent/tool-diagnostic.js";
 import crypto from "node:crypto";
 import { z } from "zod";
@@ -156,39 +157,53 @@ export function textAnchorForByteRange(
   startByte: number,
   endByte: number,
 ): TextAnchor {
+  return sourceAnchorReader(sourceId, sourceBytesInput)(startByte, endByte);
+}
+
+/** Build once per immutable source. A CRLF contributes one break, at CR, as
+ * in the prefix-based line convention used by EvidenceVerifier. */
+export function sourceAnchorReader(sourceId: string, input: Uint8Array) {
   idSchema.parse(sourceId);
-  const sourceBytes = Buffer.from(sourceBytesInput);
-  if (!Number.isInteger(startByte) || !Number.isInteger(endByte)
-    || startByte < 0 || endByte <= startByte || endByte > sourceBytes.byteLength) {
-    throw new Error(`Invalid text-anchor byte range ${startByte}-${endByte} for ${sourceBytes.byteLength} source bytes.`);
+  const sourceBytes = Buffer.from(input);
+  if (!isUtf8(sourceBytes)) throw new Error("Invalid UTF-8 source for text anchors.");
+  const breaks: number[] = [];
+  for (let i = 0; i < sourceBytes.length; i++) {
+    if (sourceBytes[i] === 13 || (sourceBytes[i] === 10 && sourceBytes[i - 1] !== 13)) breaks.push(i);
   }
-  const exactBytes = sourceBytes.subarray(startByte, endByte);
-  const exact = exactBytes.toString("utf8");
-  if (!Buffer.from(exact, "utf8").equals(exactBytes)) {
-    throw new Error(`Text-anchor byte range ${startByte}-${endByte} splits an invalid UTF-8 boundary.`);
-  }
-  const before = sourceBytes.subarray(0, startByte).toString("utf8");
-  if (Buffer.byteLength(before, "utf8") !== startByte) {
-    throw new Error(`Text-anchor start byte ${startByte} splits an invalid UTF-8 boundary.`);
-  }
-  const startLine = 1 + newlineCount(before);
-  // endByte is exclusive. The final anchored byte belongs to the line reached
-  // immediately before that byte, including when the byte itself is an EOL.
-  const beforeFinalByte = sourceBytes.subarray(0, endByte - 1).toString("utf8");
-  const endLine = 1 + newlineCount(beforeFinalByte);
-  return textAnchorSchema.parse({
-    version: 1,
-    sourceId,
-    startByte,
-    endByte,
-    startLine,
-    endLine,
-    exactHash: sha256(exactBytes),
-    prefixHash: sha256(sourceBytes.subarray(Math.max(0, startByte - CONTEXT_BYTES), startByte)),
-    suffixHash: sha256(sourceBytes.subarray(endByte, Math.min(sourceBytes.byteLength, endByte + CONTEXT_BYTES))),
-    contextBytes: CONTEXT_BYTES,
-    normalization: "source-bytes-v1",
-  });
+  const lineAt = (byte: number) => {
+    let lo = 0, hi = breaks.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (breaks[mid]! < byte) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+  return (startByte: number, endByte: number): TextAnchor => {
+    if (!Number.isInteger(startByte) || !Number.isInteger(endByte)
+      || startByte < 0 || endByte <= startByte || endByte > sourceBytes.byteLength) {
+      throw new Error(`Invalid text-anchor byte range ${startByte}-${endByte} for ${sourceBytes.byteLength} source bytes.`);
+    }
+    const exactBytes = sourceBytes.subarray(startByte, endByte);
+    if (!isUtf8(exactBytes)) {
+      throw new Error(`Text-anchor byte range ${startByte}-${endByte} splits an invalid UTF-8 boundary.`);
+    }
+    const startLine = lineAt(startByte);
+    const endLine = lineAt(endByte - 1);
+    return textAnchorSchema.parse({
+      version: 1,
+      sourceId,
+      startByte,
+      endByte,
+      startLine,
+      endLine,
+      exactHash: sha256(exactBytes),
+      prefixHash: sha256(sourceBytes.subarray(Math.max(0, startByte - CONTEXT_BYTES), startByte)),
+      suffixHash: sha256(sourceBytes.subarray(endByte, Math.min(sourceBytes.byteLength, endByte + CONTEXT_BYTES))),
+      contextBytes: CONTEXT_BYTES,
+      normalization: "source-bytes-v1",
+    });
+  };
 }
 
 export function jsonPointerExists(value: unknown, pointer: string): boolean {
@@ -227,10 +242,6 @@ function matchingOffsets(text: string, selector: ModelTextSelector): number[] {
     from = offset + 1;
   }
   return offsets;
-}
-
-function newlineCount(value: string): number {
-  return value.match(/\r\n|\r|\n/g)?.length ?? 0;
 }
 
 function sha256(value: Buffer): string {

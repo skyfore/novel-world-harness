@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EvidenceRef, TextAnchor } from "../../world/model.js";
 import { baseStructuralUnits, type SourceStructureManifest } from "../structure.js";
-import { textAnchorForByteRange } from "../text-anchors.js";
+import { sourceAnchorReader } from "../text-anchors.js";
 import type { ByteRange } from "../world-completeness.js";
 
 /**
@@ -15,10 +15,31 @@ const decoder = new TextDecoder("utf-8", { fatal: false });
 const slice = (bytes: Uint8Array, range: ByteRange) => decoder.decode(bytes.subarray(range.startByte, range.endByte));
 export const unitLabel = (ordinal: number) => `u${String(ordinal).padStart(4, "0")}`;
 
+// Pipeline views are immutable snapshots. Reuse the ordered leaves for each
+// chapter, without retaining old books once the view has been released.
+const leaves = new WeakMap<SourceStructureManifest, ReturnType<typeof baseStructuralUnits>>();
+const anchors = new WeakMap<Uint8Array, { sourceId: string; read: ReturnType<typeof sourceAnchorReader> }>();
+
 export function windowUnits(structure: SourceStructureManifest, bytes: Uint8Array, range: ByteRange): WindowUnit[] {
-  return baseStructuralUnits(structure).flatMap((unit, ordinal) => unit.anchor.startByte >= range.startByte && unit.anchor.endByte <= range.endByte
-    ? [{ label: unitLabel(ordinal), unitId: unit.id, startByte: unit.anchor.startByte, endByte: unit.anchor.endByte, text: slice(bytes, unit.anchor), narrative: unit.kind !== "non-scene" }]
-    : []);
+  let units = leaves.get(structure);
+  if (!units) {
+    units = baseStructuralUnits(structure);
+    leaves.set(structure, units);
+  }
+  let lo = 0, hi = units.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (units[mid]!.anchor.startByte < range.startByte) lo = mid + 1;
+    else hi = mid;
+  }
+  const result: WindowUnit[] = [];
+  for (let ordinal = lo; ordinal < units.length; ordinal++) {
+    const unit = units[ordinal]!;
+    if (unit.anchor.endByte > range.endByte) break;
+    result.push({ label: unitLabel(ordinal), unitId: unit.id, startByte: unit.anchor.startByte, endByte: unit.anchor.endByte,
+      text: slice(bytes, unit.anchor), narrative: unit.kind !== "non-scene" });
+  }
+  return result;
 }
 
 /** One line per unit; blank units are omitted. */
@@ -67,7 +88,14 @@ export class ScopeText {
     if (to.startByte < from.startByte) throw new Error(`Extent ${selector.from}..${selector.to} runs backwards.`);
     return { startByte: from.startByte, endByte: to.endByte };
   }
-  anchor(range: ByteRange): TextAnchor { return textAnchorForByteRange(this.sourceId, this.bytes, range.startByte, range.endByte); }
+  anchor(range: ByteRange): TextAnchor {
+    let index = anchors.get(this.bytes);
+    if (!index || index.sourceId !== this.sourceId) {
+      index = { sourceId: this.sourceId, read: sourceAnchorReader(this.sourceId, this.bytes) };
+      anchors.set(this.bytes, index);
+    }
+    return index.read(range.startByte, range.endByte);
+  }
   evidence(range: ByteRange, strength: EvidenceRef["strength"] = "explicit"): EvidenceRef {
     const anchor = this.anchor(range);
     return { span: { sourceId: this.sourceId, startByte: anchor.startByte, endByte: anchor.endByte, startLine: anchor.startLine, endLine: anchor.endLine, quoteHash: anchor.exactHash }, strength };

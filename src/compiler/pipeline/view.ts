@@ -98,8 +98,14 @@ export async function loadPipelineView(workspaceRoot: string, sourceId: string):
   const covered = annotations.flatMap((item) => (item.annotationType === "event-mention" ? item.extentAnchors : item.annotationType === "discourse-segment" ? [] : [item.anchor]).map((anchor) => ({ id: item.id, startByte: anchor.startByte, endByte: anchor.endByte })));
   const sortedCovered = [...covered].sort((a, b) => a.startByte - b.startByte);
   const accountByUnit = new Map(accounts.map((item) => [item.unitId, item]));
+  let next = 0;
+  let active: typeof covered = [];
   const records = baseStructuralUnits(structure).map((unit) => {
-    const covering = [...new Set(sortedCovered.filter((range) => range.startByte < unit.anchor.endByte && range.endByte > unit.anchor.startByte).map((range) => range.id))].sort();
+    while (next < sortedCovered.length && sortedCovered[next]!.startByte < unit.anchor.endByte) {
+      active.push(sortedCovered[next++]!);
+    }
+    active = active.filter((range) => range.endByte > unit.anchor.startByte);
+    const covering = [...new Set(active.map((range) => range.id))].sort();
     const represented = covering.length > 0;
     const account = accountByUnit.get(unit.id);
     // Blank and other non-scene structure units carry no narrative: the host accounts for them deterministically.

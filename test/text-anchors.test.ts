@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EvidenceVerifier } from "../src/compiler/evidence.js";
-import { resolveTextAnchor } from "../src/compiler/text-anchors.js";
+import { resolveTextAnchor, sourceAnchorReader } from "../src/compiler/text-anchors.js";
 import { SegmentStore } from "../src/compiler/segments.js";
 import { SourceMaterialStore } from "../src/storage/source-material-store.js";
 import { createEvidenceFixture } from "./helpers/evidence.js";
@@ -14,6 +14,22 @@ afterEach(async () => {
 });
 
 describe("host-resolved text anchors", () => {
+  it("indexes an immutable byte snapshot with the verifier's exact mixed-EOL line convention", () => {
+    const text = "序\r\n\n乙。🌙\r尾";
+    const bytes = Buffer.from(text);
+    const read = sourceAnchorReader("serial", bytes);
+    bytes.fill(0);
+    let startByte = 0;
+    for (const character of text) {
+      const endByte = startByte + Buffer.byteLength(character);
+      const line = (offset: number) => 1 + (Buffer.from(text).subarray(0, offset).toString().match(/\r\n|\r|\n/g)?.length ?? 0);
+      expect(read(startByte, endByte)).toMatchObject({ startLine: line(startByte), endLine: line(endByte - 1) });
+      startByte = endByte;
+    }
+    expect(() => read(1, 3)).toThrow(/UTF-8/);
+    expect(() => read(0, 0)).toThrow(/byte range/);
+  });
+
   it("computes UTF-8 byte offsets, line ranges, and context hashes from archived source bytes", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-text-anchor-utf8-"));
     roots.push(root);

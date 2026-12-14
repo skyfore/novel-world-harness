@@ -10,23 +10,27 @@
 
 第一次阅读建议从[总设计](./iteration/novel-world-design/README.zh-CN.md)开始，再看[《万里灯河》的十四年与停更后的十年](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md)。第三十章卖掉的旧玉，九百多章才揭晓来历。等到认出它，异地借回的时机可能早已过去。往前一个冬天，想保住夜学的人仍有时间做事。
 
-本轮修订围绕世界解析完整性、因果解释、多尺度自主推进和世界长期发展展开。[总设计第六节](./iteration/novel-world-design/README.zh-CN.md)逐项对照八个风险、相应的设计判断和能推翻判断的例子。
+本轮沿四个方向深化设计。世界解析的可信边界决定哪些文字可以当作证据。世界模型的长期因果一致性决定从同一过去重来时要保留什么。世界自主发展的内生动力解释无人安排下一幕时，谁仍有理由先动。人物与作品的长期连续性决定十年后谁会为谁破例、这个世界里还有什么值得争取。
+
+[总设计第七节](./iteration/novel-world-design/README.zh-CN.md#七第二轮评审后怎样逐项判断)将四项遗留问题与八项新问题逐条对应到设计判断、案例和能推翻判断的现象。第六节保留首轮八项的对照。
 
 | 想了解什么 | 文档 |
 | --- | --- |
 | 从选书、选择阅读进度到进入角色，分开经历、重返旧地和追更 | [产品流程](./iteration/novel-world-design/product-flow.zh-CN.md) |
-| 如何发现整条漏掉的生活，从结果反查谁最早有理由行动、最晚何时还来得及 | [总设计与解析流程](./iteration/novel-world-design/README.zh-CN.md) |
-| 多种解释都符合原著时怎样取舍，身份、资源、机会和制度如何随历史改变 | [世界模型](./iteration/novel-world-design/world-model.zh-CN.md) |
+| 正文错位、重发、长期沉寂或多人误认时，怎样校准阅读范围并从原文发现整条漏掉的生活 | [总设计与解析流程](./iteration/novel-world-design/README.zh-CN.md) |
+| 同一封旧信能否随重试改变，分身如何共享记忆、承担责任，哪些机会可以重来 | [世界模型](./iteration/novel-world-design/world-model.zh-CN.md) |
 | 谁在玩家离开后继续做事，怎样度过几年、移交责任、形成新的本事和生活 | [自主推进](./iteration/novel-world-design/evolution.zh-CN.md) |
-| 新章揭露旧事、作者重写、发现误读时，哪些判断需要改变 | [连载更新与玩家的独立历史](./iteration/novel-world-design/serial-updates.zh-CN.md) |
+| 连续追更时，一句早年补写怎样影响下一代，哪些改变能与已有经历共存 | [连载更新与玩家的独立历史](./iteration/novel-world-design/serial-updates.zh-CN.md) |
 | 怎样用原文和不同选择评价完整性、长期推进与连载衔接 | [长篇作品评审方案](./iteration/novel-world-design/long-form-evaluation.zh-CN.md) |
+| 主角离山后，十家如何分一席，落空的聘师如何改变课堂，传音术能否传下门派的本事 | [修行长篇《十年一席》](./iteration/novel-world-design/succession-walkthrough.zh-CN.md) |
+
 | 具体选择如何改变眼前十五分钟、十四年后的春议和下一代人的生活 | [长篇《万里灯河》](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md) · [短篇《晚潮》](./iteration/novel-world-design/walkthrough.zh-CN.md) |
 
 ## 设计依据与历史记录
 
-[第二轮架构评审 · 千章之后，哪些事情能由世界自己决定？](./iteration/architecture-review/long-form-followup-review.zh-CN.md)逐项复核 `5c667f2` 的八处修订，另查真实文本的章节重叠、同一过去的重试、长期授权和跨代机缘。评审结论与当前设计分开保留。
+[第二轮架构评审 · 千章之后，哪些事情能由世界自己决定？](./iteration/architecture-review/long-form-followup-review.zh-CN.md)逐项复核 `5c667f2`，另查真实文本的章节重叠、同一过去的重试、长期授权和跨代机缘。原评审保存在 `f25dc9c`。两轮评审都按受评版本理解，现行裁决见上方专题。
 
-[三百万字长篇连载方案架构评审](./iteration/architecture-review/long-form-design-review.zh-CN.md)记录了本轮修订的起点。受评方案保留在提交 `d1fe385`。上方各专题已经吸收评审意见，原评审保留当时的判断，便于对照。
+[首轮架构评审 · 三百万字以后，世界还能自己往前走吗？](./iteration/architecture-review/long-form-design-review.zh-CN.md)记录了最初八项不足。受评方案保留在提交 `d1fe385`。
 
 [《龙族1》专题评审](./iteration/architecture-review/README.zh-CN.md)从原文的入学选择、两次授权和尾声追查哪些差异会改变后续。它包含情节透露。[实现证据附录](./iteration/architecture-review/implementation-evidence.zh-CN.md)记录当时在指定版本观察到的问题和小规模实验的边界。
 

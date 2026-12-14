@@ -4,6 +4,8 @@
 
 [文档导览](../../README.md) ｜ [现行总设计](../novel-world-design/README.zh-CN.md) ｜ [上轮评审](./long-form-design-review.zh-CN.md) ｜ [《万里灯河》](../novel-world-design/long-form-walkthrough.zh-CN.md) ｜ [整书评审方法](../novel-world-design/long-form-evaluation.zh-CN.md)
 
+> **版本与后续设计**　原评审全文保存在 `f25dc9c`，下文行号与判断对应受评方案 `5c667f2`。链接通往现行文档。[总设计第七节](../novel-world-design/README.zh-CN.md)对应四项遗留与八项新增问题。[《万里灯河》](../novel-world-design/long-form-walkthrough.zh-CN.md)展开缺晚船的第一个月，[《十年一席》](../novel-world-design/succession-walkthrough.zh-CN.md)另走十年的机缘、聘师与师承。两者仍是构造案例。
+
 ## 结论先行
 
 **八项都得到回应。第 2、4、5、6 项已能给原问题作出明确裁决。第 1、3、7、8 项仍只解决了一部分。** 最明显的进步，是现在可以指出一段听起来合理的续写究竟在哪一步失去了依据。最重要的缺口，是拿掉评审者预先给出的转折后，世界究竟会主动做出哪些决定，哪些必须由作品或这段经历另给前提。

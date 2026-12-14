@@ -35,7 +35,8 @@ describe("pipeline scenes", () => {
     const byId = new Map(measureView(view).measures.map((item) => [item.id, item]));
     expect(byId.get("events.speech-in-beats")).toMatchObject({ numerator: 7, total: 7 });
     expect(byId.get("events.typed-agent")).toMatchObject({ numerator: 3, total: 3 });
-    expect(byId.get("events.effectful")).toMatchObject({ numerator: 3, total: 3, note: "2 by a reviewed \"no change\"." });
+    expect(byId.get("events.effectful")).toMatchObject({ numerator: 1, total: 3 });
+    expect(byId.get("events.effects-reviewed")).toMatchObject({ numerator: 3, total: 3, status: "satisfied" });
     expect(byId.get("scenes.location-contract")!.status).toBe("satisfied");
     expect(byId.get("observation.event-mentions-resolved")).toMatchObject({ numerator: 3, total: 3 });
   });

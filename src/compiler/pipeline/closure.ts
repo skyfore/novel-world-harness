@@ -1,3 +1,4 @@
+import { coversLifeWindow, lifeWindows, reconcileLife } from "./life.js";
 import { ProposalStore } from "../../world/canonical-model.js";
 import { validateSourceAnnotationClosure } from "../annotations.js";
 import { PreparedNovelCache } from "../prepared-cache.js";
@@ -21,6 +22,7 @@ export type PipelineClosure = {
   completeness: { report: Pick<WorldCompletenessReport, "summary" | "policy" | "version">; gaps: Array<Pick<CompletenessMeasure, "id" | "numerator" | "total" | "note">>; unknown: Array<{ id: string; reason: string }> };
   admission: { checked: boolean; admittedCuts: number; enterable: number; blocked: number; replayOnly: number; minimumTier: AdmissionTier; failures: Array<{ actorId: string; cutId: string; reasons: string[] }> } | null;
   issues: string[];
+  independentReading: { windows: number; reviewed: number; findings: number; linked: number; missing: number; unresolved: number };
   contentReady: boolean;
   passed: boolean;
 };
@@ -58,13 +60,26 @@ export async function checkPipelineClosure(root: string, sourceId: string, limit
   const report = measureView(view, { startByte: 0, endByte: limit }, admission ? { admission } : {});
   const pending = await new ProposalStore(root).list("pending", sourceId);
   const annotationIssues = await validateSourceAnnotationClosure(root, sourceId, [], { includeCommitted: true, verifyAnchors: true });
-  const receipts = await new PipelineStore(root, sourceId).receipts();
+  const store = new PipelineStore(root, sourceId);
+  const receipts = await store.receipts();
+  const windows = await lifeWindows({ root, sourceId, limit }, view);
+  const reviews = new Map((await store.lifeReviews(limit)).map(item => [item.scopeId, item]));
+  const covered = windows.flatMap(window => {
+    const review = reviews.get(window.id);
+    return review && coversLifeWindow(review, window, view) ? [review] : [];
+  });
+  const readings = reconcileLife(covered, view.bundle.canonical);
+  const count = (status: string) => readings.filter(item => item.status === status).length;
+  const independentReading = { windows: windows.length, reviewed: covered.length, findings: readings.length,
+    linked: count("linked"), missing: count("missing"), unresolved: count("unresolved") };
   const inRange = receipts.filter((receipt) => receipt.range.startByte < limit);
   const held = inRange.filter((receipt) => receipt.status === "held").map((receipt) => receipt.id);
   const unfinished = inRange.filter((receipt) => receipt.status === "running").map((receipt) => receipt.id);
   const gaps = report.measures.filter((item) => item.status === "gap" && item.layer !== "cost");
   const unknown = report.measures.filter((item) => item.status === "unknown").map((item) => ({ id: item.id, reason: unknownReason(item, report) }));
   const issues = [
+    ...(windows.length !== covered.length ? ["gap life.review: " + covered.length + "/" + windows.length] : []),
+    ...(independentReading.missing ? ["gap life.dependencies: " + independentReading.missing + " stated consequences have no matching effect"] : []),
     ...(pending.length ? [`${pending.length} canonical proposals still pending`] : []),
     ...annotationIssues.slice(0, 20),
     ...held.map((id) => `scope ${id} held for host review`),
@@ -84,6 +99,7 @@ export async function checkPipelineClosure(root: string, sourceId: string, limit
         .map(actor => ({ actorId: actor.actorId, cutId: cut.cutId, reasons: actor.issues.map(issue => issue.message) }))).slice(0, 32),
       replayOnly: admission.cuts.reduce((total, cut) => total + cut.actors.filter(actor => actor.tier === "replayable").length, 0),
       blocked: admission.cuts.filter(cut => cut.tier === "blocked").length } : null,
+    independentReading,
     contentReady: issues.length === 0,
     issues: [...issues, ...admissionIssues], passed: issues.length === 0 && admissionIssues.length === 0,
   };

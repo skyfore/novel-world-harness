@@ -76,7 +76,7 @@ function rootFor(options: { root?: string }): string {
 }
 
 const compileNovel = program.command("compile-novel")
-  .description("Compile a novel through the slim pipeline (source, census, observation, identity, scenes, world, roster, opening, gaps, closure), then archive and the certification track to a playable branch (resume by default)")
+  .description("Compile a novel through the slim pipeline (source, life, census, observation, identity, scenes, world, roster, opening, gaps, closure), then admit and activate a proven entry for play (resume by default)")
   .argument("[novel]", "UTF-8 source novel path; omit to continue a registered source");
 const parsePositive = (value: string) => {
   const parsed = Number.parseInt(value, 10);
@@ -110,6 +110,7 @@ const runCompileNovel = async (command: Command, novel?: string, phase?: NovelCo
 compileNovel.action(async (novel, _options, command) => runCompileNovel(command, novel));
 const phaseDescriptions: Record<NovelCompilationPhase, string> = {
   source: "Verify/register the immutable source and derive segments, structure and chapters (no model)",
+  life: "Read for everyday dependencies independently of the candidate inventory",
   census: "Classify host census candidates: names, places, organisations, objects, setting terms",
   observation: "Review host speech and name candidates per 16 KiB window; add mentions, quotations, events, discourse segments",
   identity: "Decide each lexicon surface once (host expands to every mention); resolve pronouns, titles and collisions",
@@ -137,7 +138,7 @@ novelOptions(compileNovel.command("status").description("Read pipeline scopes by
   .action(async (_options, child) => runCompileNovel(child, undefined, "status"));
 novelOptions(compileNovel.command("release").description("Host review: re-open held pipeline scopes so the next stage run or gap loop attempts them again (no model; the release is kept on the receipt)"))
   .option("--scope <id...>", "held scope IDs (from compile-novel status)")
-  .option("--stage <stage>", "every held scope of one stage (census, observation, identity, scenes, world, roster, opening, gaps)")
+  .option("--stage <stage>", "every held scope of one stage (life, census, observation, identity, scenes, world, roster, opening, gaps)")
   .option("--all", "every held scope of this source")
   .option("--note <text>", "what the host review found or changed")
   .action(async (_options, child) => {

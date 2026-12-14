@@ -72,7 +72,7 @@ export function openCandidates(view: PipelineView, range: ByteRange): Observatio
     && (item.kind === "time" || !(item.kind === "speech" ? quotations : mentions).some((anchor) => overlaps(anchor, item.range))));
 }
 
-export async function observationWindows(ctx: StageContext, view: PipelineView): Promise<ScopePlan[]> {
+export async function observationWindows(ctx: Pick<StageContext, "root" | "sourceId" | "limit">, view: PipelineView): Promise<ScopePlan[]> {
   const chapters = (await sourceChapters(ctx.root, ctx.sourceId)).filter((chapter) => chapter.startByte < ctx.limit);
   const scopes: ScopePlan[] = [];
   for (const chapter of chapters) {

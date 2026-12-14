@@ -21,7 +21,9 @@ describe("pipeline end to end", () => {
     expect(result.closure.passed).toBe(false);
     const report = measureView(await loadPipelineView(workspace.root, workspace.source.id));
     expect(report.summary.gap).toBe(0);
-    expect(agent.runs.map((run) => run.stage)).toEqual(expect.arrayContaining(["census", "observation", "identity", "scenes", "world", "roster", "opening"]));
+    expect(report.measures.find(item => item.id === "events.effectful")).toMatchObject({ numerator: 1, total: 3 });
+    expect(report.measures.find(item => item.id === "events.effects-reviewed")).toMatchObject({ numerator: 3, total: 3 });
+    expect(agent.runs.map((run) => run.stage)).toEqual(expect.arrayContaining(["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"]));
     // A second run is a no-op: every scope's gate still passes, no model call is made.
     const before = agent.runs.length;
     const again = await runPipeline({ root: workspace.root, source: workspace.source, agent });
@@ -51,7 +53,7 @@ describe("pipeline end to end on the representative micro novels", () => {
       cleanups.push(workspace.cleanup);
       const result = await runPipeline({ root: workspace.root, source: workspace.source, agent: heuristicAgent(surfaces) });
       // The chain never stops on a held scope; every stage ran.
-      expect(result.stages.map((stage) => stage.stage)).toEqual(["census", "observation", "identity", "scenes", "world", "roster", "opening"]);
+      expect(result.stages.map((stage) => stage.stage)).toEqual(["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"]);
       expect(result.stages.find((stage) => stage.stage === "observation")!.held).toEqual([]);
       const receipts = await (await import("../../src/compiler/pipeline/store.js")).PipelineStore.prototype.receipts.call(new (await import("../../src/compiler/pipeline/store.js")).PipelineStore(workspace.root, workspace.source.id));
       expect(receipts.filter((item) => item.stage === "identity" && item.status === "held").map((item) => [item.error, item.gate?.checks.filter((check) => !check.passed)])).toEqual([]);

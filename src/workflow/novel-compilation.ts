@@ -9,12 +9,12 @@ import { worldStorageRoot } from "../world/paths.js";
  * evaluation and full-novel certification remain explicitly selectable phases.
  */
 export const NOVEL_COMPILATION_PHASES = [
-  "source", "census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps", "closure",
+  "source", "life", "census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps", "closure",
   "archive", "admit", "evaluation-plan", "evaluate", "certify", "activate", "branch",
 ] as const;
 export type NovelCompilationPhase = typeof NOVEL_COMPILATION_PHASES[number];
 export const FULL_COMPILATION_PHASES = NOVEL_COMPILATION_PHASES.filter(phase => !["archive", "evaluation-plan", "evaluate", "certify"].includes(phase));
-export const PIPELINE_PHASES = ["census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
+export const PIPELINE_PHASES = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const safeId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 const selectionsSchema = z.object({

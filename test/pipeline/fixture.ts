@@ -200,6 +200,13 @@ export function worldScript(gateDeadline = false) {
 /** One agent for the whole chain: dispatch the bell-tower scripts by stage. */
 export function bellTowerAgent(gateDeadline = false) {
   const scripts: Record<string, (input: StageAgentInput, call: ScriptedCall) => Promise<void>> = {
+    life: async (input, call) => {
+      const walk = unitsOf(input.prompt).find(item => item.text.includes("走向北门"));
+      await must(call, "record_life_review", { review: "Check shared travel and delivery separately.", findings: walk ? [
+        { kind: "journey", basis: "stated", summary: "一同走向北门", at: { unit: walk.unit, text: "走向北门" }, revisit: "两人是否都到达？" },
+      ] : [] });
+      await call("finish_scope", {});
+    },
     census: censusScript(), observation: observationScript(), identity: identityScriptFor(), scenes: scenesScript(), world: worldScript(gateDeadline),
     roster: async (input, call) => {
       const ids = [...input.prompt.matchAll(/^(char-[\w-]+) \|/gmu)].map((match) => match[1]!);
@@ -263,6 +270,10 @@ export function heuristicAgent(surfaces: Record<string, GoldClass>) {
     const units = unitsOf(input.prompt);
     const entities = [...input.prompt.matchAll(/^([\w-]+) \((\w+)\) (.+)$/gmu)].map((match) => ({ id: match[1]!, kind: match[2]!, name: match[3]!.trim() }));
     switch (input.stage) {
+      case "life": {
+        await must(call, "record_life_review", { review: "This limited script does not classify implicit dependencies.", findings: [] });
+        break;
+      }
       case "census": {
         const items = [...input.prompt.matchAll(/^(c-[a-f0-9]+) \| ([^|]+) \| (\d+) \| (\d+) \|/gmu)].map((match) => ({ candidate: match[1]!,
           class: surfaces[match[2]!.trim()] ?? (Number(match[4]) > 0 ? "person" : "non-entity"), rationale: "Heuristic." }));

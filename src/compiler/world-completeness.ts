@@ -421,12 +421,16 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
   const changing = events.filter((event) => event.observedOutcome.operations.length > 0
     || (event.observedKnowledge?.operations.length ?? 0) > 0 || effectEvents.has(event.id));
   // A reviewed "no change" satisfies the beat contract but never makes an event a key event.
-  const effectful = [...changing, ...events.filter((event) => !changing.includes(event) && disposed("events.effectful", `event:${event.id}`))];
+  const effectfulIds = new Set(changing.map(event => event.id));
+  const unreviewed = events.filter(event => !effectfulIds.has(event.id) && !disposed("events.effectful", "event:" + event.id));
+  const reviewed = events.length - unreviewed.length - changing.length;
   const agents = new Set(canonical.eventParticipations.filter((item) => item.role === "agent").map((item) => item.eventId));
   const scenesWithEventsAt = measures.length;
   measures.push(measure({ id: "events.effectful", layer: "events", label: "events with a state, knowledge, semantic or execution effect", denominator: "internal",
-    numerator: effectful.length, total: events.length, target: targets.effectfulEvents,
-    note: `${effectful.length - changing.length} by a reviewed "no change".` }));
+    numerator: changing.length, total: events.length, ...(reviewed ? {} : { target: targets.effectfulEvents }),
+    note: String(reviewed) + " reviewed unchanged occurrences are excluded from the numerator." }));
+  measures.push(measure({ id: "events.effects-reviewed", layer: "events", label: "events with a recorded effect or a reviewed reason for no change", denominator: "internal",
+    numerator: events.length - unreviewed.length, total: events.length, target: targets.effectfulEvents }));
   // Reviewed exceptions ("agentless", "narration only") close a gap-loop item but never count as the fact the measure counts; the target's slack absorbs them.
   const untypedAgentEvents = events.filter((event) => !agents.has(event.id) && !disposed("events.typed-agent", `event:${event.id}`));
   measures.push(measure({ id: "events.typed-agent", layer: "events", label: "events with a typed agent participation", denominator: "internal",
@@ -677,7 +681,6 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
     note: `${storyTimes.length} explicit time expressions in scope${rejectedTimes.size ? ` (${inventory.times.length - storyTimes.length} reviewed as not story time)` : ""}; ${events.filter(anchored).length} events anchored overall.` }));
 
   // Causality: key events are roster-agent events with an effect.
-  const effectfulIds = new Set(changing.map((event) => event.id));
   const rosterAgentEvents = new Set(canonical.eventParticipations.filter((item) => item.role === "agent" && rosterSet.has(item.entityId)).map((item) => item.eventId));
   const keyEvents = events.filter((event) => effectfulIds.has(event.id) && rosterAgentEvents.has(event.id));
   const dependents = new Set(canonical.eventRelations.filter((relation) => relation.status !== "contested" && ["causes", "enables", "motivates", "prevents"].includes(relation.type)).map((relation) => relation.toEventId));
@@ -758,7 +761,7 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
       unresolvedEntityMentions: { total: unresolvedEntityMentions.length, mentions: head(unresolvedEntityMentions.flatMap((item) => item.annotationType === "entity-mention" ? [{ mentionId: item.id, startByte: item.anchor.startByte, endByte: item.anchor.endByte }] : [])) },
       unresolvedEventMentions: { total: unresolvedEventMentions.length, mentions: head(unresolvedEventMentions.flatMap((item) => item.annotationType === "event-mention" ? [{ mentionId: item.id, startByte: item.triggerAnchor.startByte, endByte: item.triggerAnchor.endByte, salience: item.salience }] : [])) },
       // Ratio measures queue their exceptions only while the measure misses its target.
-      uneffectfulEvents: status("events.effectful") === "gap" ? head(events.filter((event) => !effectful.includes(event)).map((event) => event.id)) : [],
+      uneffectfulEvents: status("events.effects-reviewed") === "gap" ? head(unreviewed.map(event => event.id)) : [],
       untypedAgentEvents: status("events.typed-agent") === "gap" ? head(untypedAgentEvents.map((event) => event.id)) : [],
       speechOutsideBeats: status("events.speech-in-beats") === "gap" ? { total: speechOutsideBeats.length, ranges: head(spans(speechOutsideBeats)) } : { total: 0, ranges: [] },
       narrativeOutsideScenes: status("scenes.narrative-covered") === "gap" ? { total: narrativeOutsideScenes.length, ranges: head(narrativeOutsideScenes) } : { total: 0, ranges: [] },

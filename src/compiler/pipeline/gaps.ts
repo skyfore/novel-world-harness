@@ -1,3 +1,4 @@
+import { reconcileLife } from "./life.js";
 import crypto from "node:crypto";
 import type { ByteRange, WorldCompletenessReport } from "../world-completeness.js";
 import { artifactTools } from "./artifacts.js";
@@ -147,7 +148,21 @@ const scopeIdFor = (sourceId: string, key: string) => `gaps-${sourceId}-${crypto
 
 async function currentItems(ctx: StageContext, view: PipelineView): Promise<GapItem[]> {
   const windows = (await observationWindows(ctx, view)).map((scope) => scope.range);
-  return gapItems(view, measureView(view, { startByte: 0, endByte: ctx.limit }, GAP_REPORT_OPTIONS), ctx.limit, windows);
+  const items = gapItems(view, measureView(view, { startByte: 0, endByte: ctx.limit }, GAP_REPORT_OPTIONS), ctx.limit, windows);
+  const reviews = await ctx.store.lifeReviews(ctx.limit);
+  const missing = reconcileLife(reviews, view.bundle.canonical).filter(item => item.status === "missing");
+  const segments = view.bundle.compilerSnapshot.annotations.filter(item => item.annotationType === "discourse-segment");
+  for (const { finding } of missing) {
+    const span = finding.evidence.span;
+    const home = windows.find(range => range.startByte <= span.startByte! && range.endByte >= span.endByte!);
+    if (!home) continue;
+    const segment = segments.find(annotation => annotation.anchors.some(a => a.startByte <= span.startByte! && a.endByte >= span.endByte!));
+    items.push({ key: "life-" + finding.kind + "-" + span.startByte + "-" + span.endByte,
+      range: home, layer: "world", ...(segment ? { segmentId: segment.id } : {}),
+      describe: "Independent reading found an unrepresented " + finding.kind + ". " + finding.summary + " Check: " + finding.revisit
+        + ". Re-read the passage. Require a source-grounded typed effect or preserve the gap." });
+  }
+  return items;
 }
 
 export const gapsStage: StageDefinition = {

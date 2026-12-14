@@ -24,7 +24,7 @@ import { canonicalJson, contentHash } from "../world/canonical.js";
 import { buildCanonTimeline, canonTimelineSchema } from "../world/canon-timeline.js";
 import { buildVoiceIndex, voiceIndexSchema } from "../world/voice-references.js";
 import { buildLexicalInventory } from "./lexical-inventory.js";
-import { PipelineStore } from "./pipeline/store.js";
+import { lifeReviewSchema, PipelineStore } from "./pipeline/store.js";
 import { loadPipelineView } from "./pipeline/view.js";
 import { admissionManifestSchema, type AdmissionManifest, type AdmissionTier } from "./cut-admission-schema.js";
 import { assertPlayableRevision, buildAdmissionManifest } from "./cut-admission.js";
@@ -160,6 +160,7 @@ const preparedCompilerSnapshotSchema = z.object({
   eventResolutions: z.array(eventResolutionSchema),
   accounting: sourceAccountingManifestSchema.nullable(),
   roleRoster: roleRosterSchema.nullable().default(null),
+  lifeReviews: z.array(lifeReviewSchema).optional(),
 }).strict();
 
 const preparedBundleCommonShape = {
@@ -208,6 +209,12 @@ function assertPreparedBundleSourceScope(bundle: PreparedNovelBundle): void {
     throw new Error("Prepared bundle chapter split plan does not match its source identity.");
   }
   const snapshot = bundle.compilerSnapshot;
+  for (const review of snapshot.lifeReviews ?? []) {
+    if (review.sourceId !== sourceId || review.sourceHash !== bundle.source.contentSha256
+      || review.startByte >= review.endByte || review.endByte > (bundle.source.compiledThroughByte ?? snapshot.structure.sourceBytes)
+      || review.findings.some(({ evidence: { span } }) => span.sourceId !== sourceId || span.startByte === undefined || span.endByte === undefined
+        || span.startByte < review.startByte || span.endByte > review.endByte)) throw new Error("Independent reading escapes its source window");
+  }
   if (snapshot.roleRoster && (snapshot.roleRoster.sourceId !== sourceId || snapshot.roleRoster.sourceSha256 !== bundle.source.contentSha256)) throw new Error("Prepared role roster escapes its source identity");
   if (snapshot.structure.sourceId !== sourceId
     || snapshot.structure.sourceSha256 !== bundle.source.contentSha256) {
@@ -959,6 +966,7 @@ export class PreparedNovelCache {
         entityResolutions,
         eventResolutions,
         accounting: currentAccounting,
+        lifeReviews: await pipelineStore.lifeReviews(limit),
         roleRoster: await pipelineRoleRoster(this.workspaceRoot, source, structure, preparedCanonical.entities, annotations, entityResolutions),
       },
     });
@@ -1282,6 +1290,7 @@ export class PreparedNovelCache {
     // Restoring a partial revision must not promote it to a whole-book reading.
     const pipelineStore = new PipelineStore(this.workspaceRoot, sourceId);
     const limit = bundle.source.compiledThroughByte ?? source.bytes;
+    for (const review of snapshot.lifeReviews ?? []) await pipelineStore.writeLifeReview(review);
     if ((await pipelineStore.run())?.limit !== limit) {
       const now = new Date().toISOString();
       await pipelineStore.writeRun({ version: 1, sourceId, limit, startedAt: now, updatedAt: now });
@@ -1857,11 +1866,18 @@ async function pipelineRoleRoster(workspaceRoot: string, source: SourceDocument,
   const roster = buildRoleRoster({ sourceId: source.id, sourceSha256: source.contentSha256, unitIds: structure.baseUnitIds, entities, annotations, resolutions });
   const review = pipeline?.review;
   if (!review) return roster;
-  const basis = [structure.baseUnitIds[0]!];
+  const samples = new Map(review.samples?.map(item => [item.actorId, item]));
+  const reviewedUnitIds = [...new Set([...samples.values()].flatMap(item => item.unitIds))];
+  if (!reviewedUnitIds.length) return roster;
   return roleRosterSchema.parse({ ...roster, reviews: [{
-    version: 2, runId: review.scopeId, subjectHash: roster.subjectHash, reviewedUnitIds: structure.baseUnitIds,
-    entries: roster.candidates.map((candidate) => ({ candidateId: candidate.id, importance: candidate.entityId && review.majors.includes(candidate.entityId) ? "major" : "supporting",
-      rationale: review.rationale, basisUnitIds: basis })),
-    missingMajorCharacters: review.missing.map((item) => ({ name: item.name, rationale: item.rationale, basisUnitIds: basis })),
+    version: 2, runId: review.scopeId, subjectHash: roster.subjectHash, reviewedUnitIds,
+    entries: roster.candidates.flatMap(candidate => {
+      const sample = candidate.entityId && samples.get(candidate.entityId);
+      if (!sample || !sample.unitIds.length) return [];
+      return [{ candidateId: candidate.id, importance: review.majors.includes(sample.actorId) ? "major" : "supporting",
+        rationale: review.rationale, basisUnitIds: sample.unitIds, developmentExpectation: sample.expectation
+          ?? { kind: "unknown", rationale: "No independent expectation recorded for this sample.", basisUnitIds: sample.unitIds } }];
+    }),
+    missingMajorCharacters: review.missing.flatMap(item => item.unitId ? [{ name: item.name, rationale: item.rationale, basisUnitIds: [item.unitId] }] : []),
   }] });
 }

@@ -1,8 +1,9 @@
+import { roleDevelopmentExpectationSchema } from "../role-roster-entry.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { idSchema } from "../../world/model.js";
+import { idSchema, evidenceRefSchema } from "../../world/model.js";
 import { worldStorageRoot } from "../../world/paths.js";
 
 /**
@@ -96,14 +97,29 @@ export const unitAccountSchema = z.object({
 export type UnitAccount = z.infer<typeof unitAccountSchema>;
 const accountingDocumentSchema = z.object({ version: z.literal(PIPELINE_STORE_VERSION), records: z.array(unitAccountSchema) }).strict();
 
+export const dependencyKind = z.enum(["transfer", "duty", "livelihood", "journey", "report", "identity", "expectation", "opportunity", "practice"]);
+export const lifeReviewSchema = z.object({
+  scopeId: idSchema, sourceId: idSchema, sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
+  startByte: z.number().int().nonnegative(), endByte: z.number().int().positive(),
+  review: z.string().min(1).max(1_000),
+  findings: z.array(z.object({
+    kind: dependencyKind, summary: z.string().min(1).max(500), evidence: evidenceRefSchema,
+    basis: z.enum(["stated", "reported", "inferred", "uncertain"]),
+    revisit: z.string().min(1).max(500),
+  }).strict()).max(128),
+}).strict();
+export type LifeReview = z.infer<typeof lifeReviewSchema>;
+
 export const rosterDocumentSchema = z.object({
   version: z.literal(PIPELINE_STORE_VERSION),
+  sampleHash: z.string().optional(),
   candidates: z.array(z.object({ actorId: idSchema, name: z.string().min(1), lines: z.number().int().nonnegative(), agentEvents: z.number().int().nonnegative(), basis: z.array(z.enum(["speaking", "agent", "viewpoint"])) }).strict()),
   review: z.object({
     scopeId: z.string().min(1),
     reviewedAt: z.string().datetime(),
     majors: z.array(idSchema),
-    missing: z.array(z.object({ name: z.string().trim().min(1), rationale: z.string().trim().min(1), firstByte: z.number().int().nonnegative().optional() }).strict()),
+    samples: z.array(z.object({ actorId: idSchema, unitIds: z.array(idSchema), expectation: roleDevelopmentExpectationSchema.optional() }).strict()).optional(),
+    missing: z.array(z.object({ name: z.string().trim().min(1), rationale: z.string().trim().min(1), unitId: idSchema.optional(), firstByte: z.number().int().nonnegative().optional() }).strict()),
     rationale: z.string().trim().min(1).max(2_000),
   }).strict().optional(),
 }).strict();
@@ -182,6 +198,27 @@ export class PipelineStore {
   }
   private async write<T>(name: string, schema: z.ZodType<T>, value: T): Promise<void> {
     await writeJsonAtomic(path.join(this.directory, name), schema.parse(value));
+  }
+
+  async lifeReview(id: string): Promise<LifeReview | null> {
+    return this.read("life/" + idSchema.parse(id) + ".json", lifeReviewSchema.nullable(), null);
+  }
+  async writeLifeReview(review: LifeReview): Promise<void> {
+    if (review.sourceId !== this.sourceId) throw new Error("Life review belongs to another source");
+    await this.write("life/" + idSchema.parse(review.scopeId) + ".json", lifeReviewSchema, review);
+  }
+  async lifeReviews(limit: number): Promise<LifeReview[]> {
+    let names: string[];
+    try { names = await fs.readdir(path.join(this.directory, "life")); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+    const reviews: LifeReview[] = [];
+    names = names.filter(name => name.endsWith(".json")).sort();
+    for (let i = 0; i < names.length; i += 32) {
+      for (const review of await Promise.all(names.slice(i, i + 32).map(name => this.lifeReview(name.slice(0, -5))))) {
+        if (review && review.endByte <= limit) reviews.push(review);
+      }
+    }
+    return reviews.sort((a, b) => a.startByte - b.startByte);
   }
 
   async census(): Promise<CensusEntry[]> { return (await this.read("census.json", censusDocumentSchema, { version: 1, entries: [] })).entries; }

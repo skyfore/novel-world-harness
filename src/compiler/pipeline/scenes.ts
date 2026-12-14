@@ -284,7 +284,7 @@ export const scenesStage: StageDefinition = {
       { id: "observation.major-mentions-resolved", passed: openMajors.length === 0, detail: `${majors.length - openMajors.length}/${majors.length}${openMajors.length ? `: ${openMajors.slice(0, 10).map((item) => item.id).join(", ")}` : ""}` },
       full("events.speech-in-beats"),
       full("scenes.speakers-present"),
-      full("events.effectful"),
+      full("events.effects-reviewed"),
     ]);
   },
 };

@@ -1,3 +1,4 @@
+import { lifeStage } from "./life.js";
 import type { SourceDocument } from "../../storage/workspace-store.js";
 import type { StageAgent } from "./agent.js";
 import { censusStage } from "./census.js";
@@ -15,14 +16,14 @@ import { worldStage } from "./world.js";
 
 /**
  * The slim compile chain (design 5.1):
- * source → census → observation → identity → scenes → world → roster → opening → closure
+ * source → life → census → observation → identity → scenes → world → roster → opening → closure
  * then archive / admit and the certification track, driven by compile-novel.
  */
-export const PIPELINE_VERSION = 60 as const;
-export const PIPELINE_STAGE_ORDER = ["census", "observation", "identity", "scenes", "world", "roster", "opening"] as const satisfies readonly PipelineModelStage[];
+export const PIPELINE_VERSION = 61 as const;
+export const PIPELINE_STAGE_ORDER = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"] as const satisfies readonly PipelineModelStage[];
 
 export const STAGE_DEFINITIONS: Record<PipelineModelStage, StageDefinition> = {
-  census: censusStage, observation: observationStage, identity: identityStage, scenes: scenesStage, world: worldStage, roster: rosterStage, opening: openingStage, gaps: gapsStage,
+  life: lifeStage, census: censusStage, observation: observationStage, identity: identityStage, scenes: scenesStage, world: worldStage, roster: rosterStage, opening: openingStage, gaps: gapsStage,
 };
 
 export type PipelineOptions = {

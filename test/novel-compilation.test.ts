@@ -57,6 +57,6 @@ it("an interruption retains the running stage and never advances to certificatio
     stages.push(phase);
     if (phase === "observation") controller.abort(reason);
   } })).rejects.toBe(reason);
-  expect(stages).toEqual(["source", "census", "observation"]);
+  expect(stages).toEqual(["source", "life", "census", "observation"]);
   expect(run.history.at(-1)?.status).toBe("blocked");
 });

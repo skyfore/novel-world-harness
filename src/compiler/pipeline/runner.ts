@@ -6,7 +6,7 @@ import { PipelineStore, addUsage, emptyUsage, type GateResult, type PipelineRang
 import { pipelineTool, withHostLock } from "./tooling.js";
 import { loadPipelineView, type PipelineView } from "./view.js";
 
-export const PIPELINE_MODEL_STAGES = ["census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
+export const PIPELINE_MODEL_STAGES = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening", "gaps"] as const;
 export type PipelineModelStage = typeof PIPELINE_MODEL_STAGES[number];
 
 /** Scopes failing their gate this many times are held for host review; the stage continues with other scopes. */
@@ -16,6 +16,7 @@ export type ScopePlan = { id: string; range: PipelineRange; items: string[]; tit
 
 export type StageContext = {
   root: string;
+  sourceView?: PipelineView;
   sourceId: string;
   /** Prefix compile: only source bytes before this offset are in play. */
   limit: number;
@@ -65,7 +66,7 @@ function finishTool(definition: StageDefinition, ctx: StageContext, scope: Scope
     async execute() {
       session.calls += 1;
       const issues = definition.commit ? await definition.commit(ctx, scope) : [];
-      const gate = await definition.gate(ctx, await loadPipelineView(ctx.root, ctx.sourceId), scope);
+      const gate = await definition.gate(ctx, ctx.sourceView ?? await loadPipelineView(ctx.root, ctx.sourceId), scope);
       session.lastGate = gate;
       session.finished = gate.passed && issues.length === 0;
       return { passed: session.finished, commitIssues: issues, failing: gate.checks.filter((check) => !check.passed), passing: gate.checks.filter((check) => check.passed).map((check) => check.id) };
@@ -93,7 +94,10 @@ export async function runStage(definition: StageDefinition, ctx: StageContext, o
   ctx.signal?.throwIfAborted();
   const summary: StageRunSummary = { stage: definition.stage, completed: [], held: [], skipped: [], usage: emptyUsage() };
   const stageCtx: StageContext = ctx.stageGeneratedBy?.[definition.stage] ? { ...ctx, generatedBy: ctx.stageGeneratedBy[definition.stage]! } : ctx;
-  const plan = await definition.plan(stageCtx, await loadPipelineView(ctx.root, ctx.sourceId));
+  const initial = await loadPipelineView(ctx.root, ctx.sourceId);
+  const plan = await definition.plan(stageCtx, initial);
+  // The blind reading stage only sees immutable material and reads its own receipt on demand.
+  const scopedCtx = definition.stage === "life" ? { ...stageCtx, sourceView: initial } : stageCtx;
   const selected = options.scopeIds ? plan.filter((scope) => options.scopeIds!.includes(scope.id)) : plan;
   const maxAttempts = options.maxAttempts ?? MAX_SCOPE_ATTEMPTS;
   const concurrency = definition.sequential ? 1 : Math.max(1, options.concurrency ?? ctx.concurrency ?? 1);
@@ -104,7 +108,7 @@ export async function runStage(definition: StageDefinition, ctx: StageContext, o
     const index = active.size < concurrency ? pending.findIndex((scope) => ![...active.values()].some((running) => overlapping(running.range, scope.range))) : -1;
     if (index >= 0) {
       const scope = pending.splice(index, 1)[0]!;
-      const done = runScope(definition, stageCtx, scope, maxAttempts, summary).catch((error: unknown) => { failure ??= error; }).finally(() => { active.delete(scope.id); });
+      const done = runScope(definition, scopedCtx, scope, maxAttempts, summary).catch((error: unknown) => { failure ??= error; }).finally(() => { active.delete(scope.id); });
       active.set(scope.id, { range: scope.range, done });
       continue;
     }
@@ -123,7 +127,7 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
   let gate = await withHostLock(async () => {
     ctx.signal?.throwIfAborted();
     await definition.prepare?.(ctx, scope);
-    return definition.gate(ctx, await loadPipelineView(ctx.root, ctx.sourceId), scope);
+    return definition.gate(ctx, ctx.sourceView ?? await loadPipelineView(ctx.root, ctx.sourceId), scope);
   });
   if (gate.passed) {
     if (previous?.status !== "completed") await withHostLock(() => ctx.store.writeReceipt({ ...receiptBase(scope, definition.stage, previous), status: "completed", gate, finishedAt: new Date().toISOString() }));
@@ -139,7 +143,7 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
     await withHostLock(() => ctx.store.writeReceipt(started));
     ctx.report(`${definition.stage} ${scope.id} (${scope.title}): attempt ${attempt}/${maxAttempts}`);
     const session: ScopeSession = { finished: false, calls: 0 };
-    const view = await loadPipelineView(ctx.root, ctx.sourceId);
+    const view = ctx.sourceView ?? await loadPipelineView(ctx.root, ctx.sourceId);
     const tools = [...definition.tools(ctx, scope, session), finishTool(definition, ctx, scope, session)];
     try {
       ctx.signal?.throwIfAborted();
@@ -156,7 +160,7 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
     gate = await withHostLock(async () => {
       ctx.signal?.throwIfAborted();
       const issues = definition.commit ? await definition.commit(ctx, scope) : [];
-      const checked = await definition.gate(ctx, await loadPipelineView(ctx.root, ctx.sourceId), scope);
+      const checked = await definition.gate(ctx, ctx.sourceView ?? await loadPipelineView(ctx.root, ctx.sourceId), scope);
       return issues.length ? gateOf([...checked.checks, { id: "commit", passed: false, detail: issues.slice(0, 20).join("; ") }]) : checked;
     });
     receipt = { ...receipt, status: "running", attempts: attempt, gate };

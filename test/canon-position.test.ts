@@ -44,7 +44,7 @@ describe("canonical position", () => {
     expect(canonPositionFor(timeline, [], 1)).toBe(1);
   });
 
-  it("materializes a bounded forward window up to the admission horizon and expires skipped canon", async () => {
+  it("materializes a bounded forward window up to the admission horizon and keeps skipped occurrences available", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-canon-window-")); roots.push(root);
     const text = Array.from({ length: 12 }, (_, index) => `Line ${index}`).join("\n") + "\n";
     const fixture = await createEvidenceFixture(root, text);
@@ -78,6 +78,6 @@ describe("canonical position", () => {
       title: "Beat 5", participants: ["hero"], participantPresence: [{ entityId: "hero", mode: "physical" }], proposedTime: { kind: "unknown" }, preconditions: [],
       proposedDelta: { version: 1, operations: [] }, causalParents: [], evidence: events[5]!.evidence });
     expect(jump.report.errors).toEqual([]);
-    expect(await canonStatus(jump.newHead)).toEqual({ "beat-3": "expired", "beat-4": "expired", "beat-6": "eligible" });
+    expect(await canonStatus(jump.newHead)).toEqual({ "beat-3": "eligible", "beat-4": "eligible", "beat-6": "eligible" });
   });
 });

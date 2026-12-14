@@ -371,25 +371,21 @@ export const CANON_POSSIBILITY_WINDOW = 64;
 /** Resolved IDs expanded to whole coreference groups: one occurrence settles all its aliases. */
 export function expandTimelineAliases(timeline: Pick<CanonTimeline, "entries">, ids: Iterable<string>): Set<string> {
   const roots = new Set<string>();
-  const byId = new Map(timeline.entries.map((entry) => [entry.eventId, entry]));
-  for (const id of ids) roots.add(byId.get(id)?.aliasOf ?? id);
   const expanded = new Set(ids);
+  const byId = new Map(timeline.entries.map((entry) => [entry.eventId, entry]));
+  for (const id of expanded) roots.add(byId.get(id)?.aliasOf ?? id);
   for (const entry of timeline.entries) if (roots.has(entry.aliasOf ?? entry.eventId)) expanded.add(entry.eventId);
   return expanded;
 }
 
 /**
- * The branch's canonical position: one past the furthest resolved (realized,
- * adapted or superseded) event on the timeline, never below the floor.
+ * The first unresolved occurrence at or after the entry floor. A later
+ * independent event cannot settle a skipped local decision or its causes.
  */
 export function canonPositionFor(timeline: Pick<CanonTimeline, "entries">, settled: Iterable<string>, floor = 0): number {
-  const index = timelineIndex(timeline);
-  let position = floor;
-  for (const id of expandTimelineAliases(timeline, settled)) {
-    const at = index.get(id);
-    if (at !== undefined) position = Math.max(position, at + 1);
-  }
-  return position;
+  const resolved = expandTimelineAliases(timeline, settled);
+  return timeline.entries.find(entry => entry.index >= floor && !resolved.has(entry.eventId))?.index
+    ?? Math.max(floor, timeline.entries.length);
 }
 
 /** Event ID -> timeline index. Hypothetical and unknown events are absent. */

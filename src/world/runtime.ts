@@ -1515,16 +1515,14 @@ function effectsEquivalent(proposal: EventProposal, possibility: Possibility): b
   if (!proposedDelta) return false;
   const hasEffect = proposal.proposedDelta.operations.length > 0 || (proposal.proposedKnowledge?.operations.length ?? 0) > 0;
   if (!hasEffect) return false;
-  return mapsEqual(finalStateWrites(proposal.proposedDelta), finalStateWrites(proposedDelta))
-    && JSON.stringify(proposal.proposedKnowledge?.operations ?? []) === JSON.stringify(possibility.proposedKnowledge?.operations ?? []);
-}
-
-function mapsEqual(left: ReadonlyMap<string, unknown>, right: ReadonlyMap<string, unknown>): boolean {
-  if (left.size !== right.size) return false;
-  for (const [key, value] of left) {
-    if (!right.has(key) || JSON.stringify(value) !== JSON.stringify(right.get(key))) return false;
-  }
-  return true;
+  // A second adjustment of the same balance, a promise or elapsed time
+  // cannot disappear merely because the last write matches the book.
+  const effects = (event: Possibility | EventProposal) => contentHash([
+    event.proposedDelta?.operations ?? [], event.proposedKnowledge?.operations ?? [],
+    event.proposedSemantics?.operations ?? [], event.proposedProcesses?.operations ?? [],
+    event.proposedNorms?.operations ?? [], event.timeAdvance ?? null,
+  ]);
+  return effects(proposal) === effects(possibility);
 }
 
 function finalStateWrites(delta: EventProposal["proposedDelta"]): Map<string, unknown> {
@@ -1547,7 +1545,7 @@ function boundedLimit(value: number, name: string): number {
 
 /**
  * Canonical progress on a frozen timeline: aliases of a realized occurrence
- * count as realized, and the position is one past the furthest settled event.
+ * count as realized, and the position stays at the earliest open occurrence.
  */
 function canonProgress(timeline: CanonTimeline, history: { realizedIds: ReadonlySet<string>; adaptedIds: ReadonlySet<string>; supersededIds: ReadonlySet<string> }) {
   const plain = (ids: ReadonlySet<string>) => [...ids].map((id) => id.startsWith("canon-") ? id.slice("canon-".length) : id);

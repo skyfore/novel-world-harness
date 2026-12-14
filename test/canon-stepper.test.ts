@@ -108,7 +108,17 @@ describe("canon stepper", () => {
     expect(await step(tight, tight.head, { budget: 1 })).toMatchObject({ committed: ["e0"], stoppedAt: "budget" });
   });
 
-  it("passes the player's beat after patience runs out and never settles its invalidated consequence", async () => {
+  it("retries a deferred local response after an independent remote occurrence commits", async () => {
+    const fixture = await setup();
+    const remote = await step(fixture, fixture.head, { worldBeatBudget: 0, playerWaited: true });
+    expect(remote.committed).toEqual(["e0", "e3"]);
+    expect(remote.position).toBe(1);
+    const resumed = await step(fixture, remote.newHead);
+    expect(resumed.committed).toEqual(["e1"]);
+    expect(resumed.awaitingEventId).toBe("e2");
+  });
+
+  it("permits independent work after patience runs out without deciding for the player", async () => {
     const fixture = await setup();
     let head = (await step(fixture, fixture.head)).newHead;
     for (const plan of ["look around", "hesitate"]) {
@@ -117,10 +127,10 @@ describe("canon stepper", () => {
     }
     head = await playerTurn(fixture, head, "linger");
     const passed = await step(fixture, head);
-    expect(passed).toMatchObject({ committed: ["e3"], passedPlayerBeats: ["e2"], stoppedAt: "exhausted", position: 4 });
+    expect(passed).toMatchObject({ committed: ["e3"], passedPlayerBeats: ["e2"], stoppedAt: "idle", position: 2 });
     const frontier = await fixture.runtime.refreshFrontier("main", passed.newHead);
     const status = Object.fromEntries(frontier.evaluated.filter((entry) => entry.possibility.canonicalEventId).map((entry) => [entry.possibility.canonicalEventId, entry.status]));
-    expect(status).toEqual({ e2: "expired", e4: "invalidated" });
+    expect(status).toEqual({ e2: "eligible", e4: "latent" });
   });
 
   it("passes the player's beat at once when the player waits, and does not settle a superseded chain", async () => {

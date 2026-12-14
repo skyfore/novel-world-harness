@@ -104,11 +104,7 @@ export async function openWorkspaceWorld(
   return { engine, runtime, actorModels, possibilityTemplates };
 }
 
-/**
- * Canonical possibilities on a frozen timeline: the forward window
- * [position, position + W) bounded by the admission horizon, plus passed but
- * unresolved events so their necessary successors are invalidated.
- */
+/** Bound work by unresolved occurrences. Remote settlements do not consume the window. */
 async function windowedCanonicalPossibilities(
   engine: WorldEngine,
   context: Awaited<ReturnType<WorldEngine["contextForCommit"]>>,
@@ -123,9 +119,12 @@ async function windowedCanonicalPossibilities(
   const settled = expandTimelineAliases(timeline, [...resolution.resolved, ...resolution.superseded]);
   const position = canonPositionFor(timeline, settled);
   const horizon = Math.min(timeline.entries.length, context.canonHorizonIndex ?? timeline.entries.length);
-  const upper = Math.min(position + window, horizon);
-  return timeline.entries
-    .filter((entry) => !settled.has(entry.eventId) && (entry.index < position || entry.index < upper))
+  const open = [];
+  for (let i = position; i < horizon && open.length < window; i++) {
+    const entry = timeline.entries[i]!;
+    if (!settled.has(entry.eventId)) open.push(entry);
+  }
+  return open
     .flatMap((entry) => {
       const event = byId.get(entry.eventId);
       return event ? [canonicalEventToPossibility(event, branchId, commitId, context.eventRelations ?? [], entry.index)] : [];

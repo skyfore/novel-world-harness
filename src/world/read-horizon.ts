@@ -1,4 +1,4 @@
-import type { CanonTimeline } from "./canon-timeline.js";
+import { expandTimelineAliases, type CanonTimeline } from "./canon-timeline.js";
 
 /**
  * How far a branch has "read" into its source. Prose is usable as narrative
@@ -23,10 +23,12 @@ export function deriveReadHorizon(
   mentionExtents?: ReadonlyMap<string, ReadonlyArray<readonly [number, number]>>,
 ): ReadHorizon {
   const extentsOf = (eventId: string, fallback: ReadonlyArray<readonly [number, number]>) => mentionExtents?.get(eventId) ?? fallback;
-  const settled = (eventId: string) => resolved.has(eventId) || superseded.has(eventId);
+  const divergences = expandTimelineAliases(timeline, superseded);
+  const completions = expandTimelineAliases(timeline, resolved);
+  const settled = (eventId: string) => completions.has(eventId) || divergences.has(eventId);
   const next = timeline.entries.find((entry) => !settled(entry.eventId) && !(entry.aliasOf && settled(entry.aliasOf)));
   let horizonByte = Math.min(next?.discourseByte ?? Number.MAX_SAFE_INTEGER, timeline.compiledThroughByte ?? Number.MAX_SAFE_INTEGER);
-  const divergence = timeline.entries.find((entry) => superseded.has(entry.eventId));
+  const divergence = timeline.entries.find((entry) => divergences.has(entry.eventId));
   const frozenByDivergence = Boolean(divergence && divergence.discourseByte <= horizonByte);
   if (divergence) horizonByte = Math.min(horizonByte, divergence.discourseByte);
   const ranges: Array<[number, number]> = [];

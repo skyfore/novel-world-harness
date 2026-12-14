@@ -44,6 +44,15 @@ export function activityIssues(templates: readonly PossibilityTemplate[], shared
       fail("Activity observations require a physically present participant. Use delivery for remote reports.");
     }
     if (rule.after && (!byId.get(rule.after.templateId)?.activity || rule.after.templateId === item.id)) fail("Unknown or self-triggered receipt.");
+    if (rule.expects && (!rule.observations.some(o => o.actorId === rule.expects!.actorId)
+      || byId.get(rule.expects.replyTemplateId)?.activity?.after?.templateId !== item.id)) {
+      fail("An expectation needs a witnessed promise and a reply tied to that exact occurrence.");
+    }
+    if (rule.after?.unlessObserved) {
+      const promise = byId.get(rule.after.templateId)?.activity?.expects;
+      if (!promise || promise.actorId !== item.sourceActorId || promise.replyTemplateId !== rule.after.unlessObserved
+        || item.id === promise.replyTemplateId) fail("Only the waiting actor can reconsider after witnessing the promised reply.");
+    }
     const causes = new Set([rule.after, rule.requiresPractice].flatMap(edge => edge ? [edge.templateId] : []));
     required.set(item.id, causes.size);
     for (const id of causes) {
@@ -89,6 +98,44 @@ function actorCanProceed(item: PossibilityTemplate, projection: Schedule) {
   return item.preconditions.every(p => truth(p) === "true") && [...item.blockers, ...(item.expiry ?? [])].every(p => truth(p) === "false");
 }
 
+function witnessedReplies(events: readonly CommittedEvent[], actorId: string) {
+  return new Map(events.flatMap(event => {
+    const trigger = event.activityReceipt?.triggerEventId;
+    const observation = event.actorObservations?.find(item => item.actorId === actorId);
+    return trigger && observation ? [[trigger, observation.summary] as const] : [];
+  }));
+}
+
+/** Only personal observations reach narration. Silent delivery and no delivery look identical. */
+export function actorExpectations(templates: readonly PossibilityTemplate[], projection: Pick<Schedule, "history" | "state">, actorId: string) {
+  const promises = new Map(templates.flatMap(item => item.activity?.expects?.actorId === actorId
+    ? [[item.id, item.activity.expects] as const] : []));
+  if (!promises.size) return [];
+  const replies = new Set([...promises.values()].map(item => item.replyTemplateId));
+  const witnessed = new Map<string, string>();
+  const pending = new Map<string, { observation: string; dueDay: number }>();
+  const today = projection.state.logicalTime.elapsedDays ?? 0;
+  for (const { event } of projection.history) {
+    const receipt = event.activityReceipt;
+    if (!receipt) continue;
+    const observation = event.actorObservations?.find(item => item.actorId === actorId);
+    if (!observation) continue;
+    const expected = promises.get(receipt.templateId);
+    if (expected) pending.set(event.eventId, { observation: observation.summary,
+      dueDay: (event.logicalTime.elapsedDays ?? 0) + expected.withinDays });
+    if (receipt.triggerEventId && replies.has(receipt.templateId)) witnessed.set(receipt.triggerEventId, observation.summary);
+  }
+  const records = [...pending].map(([eventId, item]) => {
+    const reply = witnessed.get(eventId);
+    return { observation: item.observation, status: reply ? "acknowledged" as const
+      : today >= item.dueDay ? "unconfirmed" as const : "waiting" as const, ...(reply ? { reply } : {}) };
+  });
+  // Unrelated events cannot crowd out an overdue promise.
+  return [...records.filter(item => item.status === "unconfirmed").slice(-8),
+    ...records.filter(item => item.status === "waiting").slice(-4),
+    ...records.filter(item => item.status === "acknowledged").slice(-4)];
+}
+
 /** Rebuilt only from pinned rules and actual history. A fork inherits past allocations and never future reservations. */
 export function dueActivities(templates: readonly PossibilityTemplate[], projection: Schedule, controlledActorId?: string, sharedPast: readonly HistoryPremise[] = []): Occurrence[] {
   if (!templates.some(item => item.activity)) return [];
@@ -129,7 +176,12 @@ export function dueActivities(templates: readonly PossibilityTemplate[], project
     let occurrence = next, dueDay = rule.startDay;
     let triggerEventId: string | undefined;
     if (rule.after) {
-      const trigger = past.get(rule.after.templateId)?.[next];
+      const triggers = past.get(rule.after.templateId) ?? [];
+      if (rule.after.unlessObserved && template.sourceActorId) {
+        const replies = witnessedReplies(past.get(rule.after.unlessObserved) ?? [], template.sourceActorId);
+        while (occurrence < triggers.length && replies.has(triggers[occurrence]!.eventId)) occurrence++;
+      }
+      const trigger = triggers[occurrence];
       if (!trigger) continue;
       dueDay = Math.max(dueDay, (trigger.logicalTime.elapsedDays ?? 0) + rule.after.delayDays);
       triggerEventId = trigger.eventId;

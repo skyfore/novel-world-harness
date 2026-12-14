@@ -1727,7 +1727,10 @@ export const activityRuleSchema = z.object({
     occurrences: z.number().int().positive().optional(),
   }).strict().optional(),
   // Each receipt releases one downstream action after its own delay.
-  after: z.object({ templateId: idSchema, delayDays: z.number().finite().nonnegative() }).strict().optional(),
+  after: z.object({ templateId: idSchema, delayDays: z.number().finite().nonnegative(),
+    unlessObserved: idSchema.optional() }).strict().optional(),
+  // A witnessed promise supplies a personal deadline, never privileged access to delivery.
+  expects: z.object({ actorId: idSchema, withinDays: z.number().finite().positive(), replyTemplateId: idSchema }).strict().optional(),
   // A capacity resets only at an explicit pool boundary. Otherwise it is a finite stock.
   pool: z.object({ id: idSchema, capacity: z.number().int().positive(), renewDays: z.number().finite().positive().optional(),
     allocation: z.enum(["priority", "longest-absent"]) }).strict().optional(),

@@ -151,6 +151,18 @@ export async function buildNarrativeDirection(
 
   addCommittedRelationshipThreads(internalThreads, scoped, context.entities, actorId, scopedHistory);
 
+  for (const expectation of scoped.decision?.expectations ?? []) {
+    const { observation, reply, status } = expectation;
+    const linkId = "expect-" + contentHash([actorId, observation, status, reply ?? null]).slice(0, 24);
+    internalThreads.push({
+      id: opaqueThreadId(linkId), linkId, kind: "scene", participantIds: [actorId],
+      summary: status === "acknowledged" ? `“${observation}”之后，你亲自得到了回应：“${reply}”。`
+        : status === "waiting" ? `你还记得“${observation}”，约定的期限尚未到。`
+        : `你还记得“${observation}”。期限已到，你尚未得到确认，无从判断远处的进展。`,
+      pressure: status === "unconfirmed" ? 0.8 : 0.4, stage: status === "waiting" ? 0 : 1,
+    });
+  }
+
   for (const goal of scopedGoals) {
     if (goal.actorId !== actorId && !scene.presentEntityIds.includes(goal.actorId)) continue;
     const activation = evaluateCharacterGoal(goal, { entities: context.entities, identityCatalog: context,
@@ -178,6 +190,8 @@ export async function buildNarrativeDirection(
   }
 
   for (const entry of frontier.evaluated) {
+    // Scheduled consequences can only be settled by the host, never replayed as a player shortcut.
+    if (entry.possibility.activity) continue;
     if (entry.possibility.evidence.length
       && !evidenceBelongsExclusivelyToSource(entry.possibility.evidence, effectiveSourceId)) continue;
     if (entry.status !== "eligible") continue;

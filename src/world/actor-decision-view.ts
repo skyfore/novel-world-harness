@@ -1,3 +1,4 @@
+import { actorExpectations } from "./activities.js";
 import { pendingTextDeliveries } from "./text-delivery.js";
 import { pendingSpeechDeliveries } from "./speech-delivery.js";
 import { actionSchemaSchema } from "./action-ontology.js";
@@ -27,6 +28,8 @@ const visibleActionConstraintSchema = z.object(actionConstraintSchema.shape).pic
 
 /** Actor-owned decision facts shared by player translation, NPCs and autonomous actors. */
 export const actorDecisionViewSchema = z.object({
+  expectations: z.array(z.object({ observation: z.string(), status: z.enum(["waiting", "unconfirmed", "acknowledged"]),
+    reply: z.string().optional() }).strict()).max(16).optional(),
   agency: agencyDecisionViewSchema.optional(),
   readableTexts: z.array(z.object({ expressionId: idSchema, propositionId: idSchema, attributionId: idSchema, documentId: idSchema, fragments: z.array(z.string().min(1)).min(1), channelBinding: z.object({ channelId: idSchema, processId: idSchema }).strict() }).strict()).max(16).optional(),
   pendingMessages: z.array(z.object({ eventId: idSchema, messageIndex: z.number().int().min(0).max(31), authorId: idSchema, content: z.string() }).strict()).max(16).optional(),
@@ -183,7 +186,9 @@ export async function buildActorDecisionView(
   }).sort((a, b) => a.expressionId.localeCompare(b.expressionId)).slice(0, 16);
   const pendingMessages = pendingTextDeliveries(projection.history, projection.semantics, actorId).filter(item => visible(item.authorId)).slice(-16).map(({ recipientId: _recipient, ...item }) => item);
   const pendingSpeech = pendingSpeechDeliveries(projection.history, projection.semantics, actorId).filter(item => visible(item.speakerId)).slice(-16).map(({ recipientId: _recipient, ...item }) => item);
-  return actorDecisionViewSchema.parse({ ...(pendingMessages.length ? { pendingMessages } : {}), ...(readableTexts.length ? { readableTexts } : {}), ...(pendingSpeech.length ? { pendingSpeech } : {}), ...(agency ? { agency } : {}), ...(experiences.length ? { experiences } : {}), goals, appraisals, relationships, obligations, norms, processes, capabilities, constraints, fieldValueTypes });
+  const expectations = actorExpectations(context.possibilityTemplates ?? [], projection, actorId);
+  return actorDecisionViewSchema.parse({ ...(expectations.length ? { expectations } : {}),
+    ...(pendingMessages.length ? { pendingMessages } : {}), ...(readableTexts.length ? { readableTexts } : {}), ...(pendingSpeech.length ? { pendingSpeech } : {}), ...(agency ? { agency } : {}), ...(experiences.length ? { experiences } : {}), goals, appraisals, relationships, obligations, norms, processes, capabilities, constraints, fieldValueTypes });
 }
 
 export function decisionReferenceIds(view?: ActorDecisionView): string[] {
@@ -209,6 +214,7 @@ export function mapActorDecisionView(view: ActorDecisionView, entity: (id: strin
     : type === "entity-ref-set" && Array.isArray(value) ? value.map((id) => entity(String(id))) : value;
   return {
     ...(view.readableTexts ? { readableTexts: view.readableTexts.map(item => ({ ...item, expressionId: ref(item.expressionId), propositionId: ref(item.propositionId), attributionId: ref(item.attributionId), documentId: entity(item.documentId), channelBinding: { channelId: ref(item.channelBinding.channelId), processId: ref(item.channelBinding.processId) } })) } : {}),
+    ...(view.expectations ? { expectations: structuredClone(view.expectations) } : {}),
     ...(view.pendingMessages ? { pendingMessages: view.pendingMessages.map(item => ({ ...item, eventId: ref(item.eventId), authorId: entity(item.authorId) })) } : {}),
     ...(view.pendingSpeech ? { pendingSpeech: view.pendingSpeech.map(item => ({ ...item, eventId: ref(item.eventId), speakerId: entity(item.speakerId) })) } : {}),
     ...(view.agency ? { agency: { ...view.agency, channels: view.agency.channels.map(channel => ({ ...channel,

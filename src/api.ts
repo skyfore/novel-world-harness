@@ -494,5 +494,5 @@ export { buildReferencePack, compareWithReference, loadReferencePack, verifyRefe
 export { goldSliceSchema, scoreGoldSlice, draftGoldSliceFromReference, type GoldSlice } from "./eval/gold-slice.js";
 
 export { historicalImpact, compareHistoricalOrigins, compareOrigins, type HistoricalImpact } from "./world/history-impact.js";
-export { dueActivities, activityIssues } from "./world/activities.js";
+export { dueActivities, activityIssues, actorExpectations } from "./world/activities.js";
 export { reconcileLife } from "./compiler/pipeline/life.js";

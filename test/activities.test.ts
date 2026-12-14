@@ -6,6 +6,8 @@ import { createEvidenceFixture } from "./helpers/evidence.js";
 import { openWorkspaceWorld } from "../src/world/workspace-runtime.js";
 import { activityIssues, dueActivities } from "../src/world/activities.js";
 import { diffWorldBranches } from "../src/world/diff.js";
+import { buildActorScopedActionContext } from "../src/world/player-action.js";
+import { buildNarrativeDirection } from "../src/world/narrative-director.js";
 import { compareHistoricalOrigins, historicalImpact } from "../src/world/history-impact.js";
 import { initialWorldSchema, validateInitialWorldEvidenceAssertions, type HistoryPremise } from "../src/world/initial.js";
 import { contentHash } from "../src/world/canonical.js";
@@ -16,7 +18,7 @@ import type { ScopedWorldArtifacts } from "../src/world/context.js";
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true }); });
 
-async function setup(resolution?: HistoryPremise["resolution"]) {
+async function setup(resolution?: HistoryPremise["resolution"], confirmation?: "visible" | "silent") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-activities-")); roots.push(root);
   const text = "两馆各有一名值事，每日只有一个装运名额，久未装运者优先，缺席不补。每批发出两天后到仓。";
   const fixture = await createEvidenceFixture(root, text);
@@ -35,6 +37,19 @@ async function setup(resolution?: HistoryPremise["resolution"]) {
     make("dispatch-b", { repeat, pool, priority: 1 }, "b", "clerk"),
     make("arrival", { after: { templateId: "dispatch-a", delayDays: 2 } }, "arrived"),
   ];
+  if (confirmation) {
+    const origin = possibilities[0]!.activity!;
+    origin.repeat!.occurrences = 1;
+    origin.observations = [{ actorId: "librarian", summary: "值事约好两天内回执。" }];
+    origin.expects = { actorId: "librarian", withinDays: 2, replyTemplateId: "arrival" };
+    if (confirmation === "visible") {
+      const reply = possibilities[2]!;
+      reply.participants.push("librarian");
+      reply.participantPresence = [{ entityId: "librarian", mode: "physical" }];
+      reply.activity!.observations = [{ actorId: "librarian", summary: "你拿到了签收单。" }];
+    }
+    possibilities.push(make("inquiry", { after: { templateId: "dispatch-a", delayDays: 3, unlessObserved: "arrival" } }, "a", "librarian"));
+  }
   const artifacts: ScopedWorldArtifacts = {
     entities: ["librarian", "clerk", "seal", "a", "b", "arrived"].map((id, i) =>
       ({ id, kind: i < 2 ? "character" : "artifact", canonicalName: id, aliases: [], evidence })),
@@ -167,4 +182,32 @@ it("distinguishes accumulated work from expired seats and requires witnessed pra
   training[0]!.activity!.repeat!.missed = "accumulate";
   const oldest = dueActivities(training, await engine.projections.project(later)).find(item => item.template.id === "dispatch-a")!;
   expect(oldest.receipt).toMatchObject({ occurrence: 3, dueDay: 3 });
+});
+
+it.each(["silent", "visible"] as const)("keeps expectations actor-local and revises future decisions after a %s delivery", async confirmation => {
+  const { engine, runtime, work, advance } = await setup(undefined, confirmation);
+  const expectations = async (actorId: string) => (await buildActorScopedActionContext(
+    engine, actorId, await engine.branches.readHead("main"))).decision?.expectations;
+  await work();
+  expect(await expectations("librarian")).toEqual([{ observation: "值事约好两天内回执。", status: "waiting" }]);
+  expect(await expectations("clerk")).toBeUndefined();
+  await advance(2);
+  const unconfirmed = await expectations("librarian");
+  expect(unconfirmed?.[0]?.status).toBe("unconfirmed");
+  const { newHead } = await work();
+  const state = await engine.projector.project(newHead);
+  expect(state.values.arrived?.["artifact.quantity"]).toBe(1);
+  const direction = await buildNarrativeDirection(engine, runtime, "librarian", newHead);
+  const threads = direction.threads.map(item => item.summary).join("");
+  if (confirmation === "visible") {
+    expect(await expectations("librarian")).toEqual([{ observation: "值事约好两天内回执。", status: "acknowledged", reply: "你拿到了签收单。" }]);
+    expect(threads).toContain("你拿到了签收单");
+  } else {
+    expect(await expectations("librarian")).toEqual(unconfirmed);
+    expect(threads).toContain("尚未得到确认");
+    expect(threads).not.toContain("签收单");
+  }
+  await advance(1);
+  const replay = await engine.projections.project((await work()).newHead, { fresh: true });
+  expect(replay.history.some(entry => entry.event.activityReceipt?.templateId === "inquiry")).toBe(confirmation === "silent");
 });

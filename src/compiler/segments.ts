@@ -4,6 +4,7 @@ import path from "node:path";
 import { worldStorageRoot } from "../world/paths.js";
 import { readSourceMaterial, SourceMaterialStore } from "../storage/source-material-store.js";
 import { WorkspaceStore, type SourceDocument } from "../storage/workspace-store.js";
+import { inspectPublication, publicationSchema, type Publication } from "./publication.js";
 import { promptJson } from "../util/prompt-data.js";
 import { z } from "zod";
 import { idSchema } from "../world/model.js";
@@ -37,6 +38,7 @@ export type SegmentManifest = {
   sourceSha256: string;
   segmenterVersion: number;
   segments: SourceSegment[];
+  publication?: Publication;
 };
 
 type LineRecord = { text: string; eol: string; startByte: number; endByte: number; promptChars: number };
@@ -64,7 +66,7 @@ const HEADING_PATTERNS = [
 const MAX_BLOCK_LINES = 1_000;
 const MAX_BLOCK_BYTES = 48 * 1024;
 const MAX_BLOCK_PROMPT_CHARS = 48 * 1024;
-export const SEGMENTER_VERSION = 7 as const;
+export const SEGMENTER_VERSION = 8 as const;
 
 export const sourceSegmentSchema = z.object({
   version: z.literal(1),
@@ -96,6 +98,7 @@ const segmentManifestSchema = z.object({
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   segmenterVersion: z.number().int().positive(),
   segments: z.array(sourceSegmentSchema),
+  publication: publicationSchema.optional(),
 }).strict().superRefine((manifest, ctx) => {
   const ids = new Set<string>();
   const ordinals = new Set<number>();
@@ -221,6 +224,7 @@ export async function segmentSource(
     sourcePath: source.sourcePath,
     sourceSha256,
     segmenterVersion: SEGMENTER_VERSION,
+    ...(!customBoundaries.length ? { publication: inspectPublication(buffer) } : {}),
     segments,
   };
 }

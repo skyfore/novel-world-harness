@@ -1,3 +1,4 @@
+import { SegmentStore } from "../compiler/segments.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
@@ -50,7 +51,12 @@ export async function inspectPipelineStatus(root: string, source: SourceDocument
     usage.input += receipt.usage.input; usage.output += receipt.usage.output; usage.cacheRead += receipt.usage.cacheRead; usage.cost += receipt.usage.cost; usage.requests += receipt.usage.requests;
   }
   const limit = run?.limit ?? source.bytes;
+  const layout = (await new SegmentStore(root).readManifest(source.id))?.publication;
   return {
+    ...(layout ? { material: {
+      findings: layout.findings.filter(item => item.endByte <= limit),
+      repeats: layout.repeats.filter(item => item.endByte <= limit),
+    } } : {}),
     limit, ...(run?.throughChapter ? { throughChapter: run.throughChapter } : {}), ...(run?.throughByte ? { throughByte: run.throughByte } : {}),
     stages, held: receipts.filter((receipt) => receipt.status === "held").map((receipt) => ({ id: receipt.id, stage: receipt.stage, failing: receipt.gate?.checks.filter((check) => !check.passed).map((check) => check.id) ?? [], error: receipt.error })),
     usage: { ...usage, costPerSourceKb: limit ? usage.cost * 1024 / limit : 0 },
@@ -197,7 +203,11 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
       case "source": {
         const chapters = await prepareSourceStage(root, source);
         run.limit = (await pipelineContext(pipeline)).limit;
-        report(`Source: ${chapters.length} chapter(s); compiling through byte ${run.limit} of ${source.bytes}.`);
+        const material = (await inspectPipelineStatus(root, source)).material;
+        report(`Source: ${chapters.filter(c => c.ordinal > 0).length} chapter(s); compiling through byte ${run.limit} of ${source.bytes}.`);
+        if (material && (material.findings.length || material.repeats.length)) {
+          report(`Source layout: ${material.repeats.length} identical reprint(s), ${material.findings.length} boundary or overlap finding(s). Inspect status for the original byte ranges.`);
+        }
         break;
       }
       case "closure": {

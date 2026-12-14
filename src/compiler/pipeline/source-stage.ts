@@ -22,7 +22,9 @@ export async function prepareSourceStage(root: string, source: SourceDocument): 
 }
 
 export async function sourceChapters(root: string, sourceId: string): Promise<SourceChapter[]> {
-  const segments = await new SegmentStore(root).list(sourceId);
+  const manifest = await new SegmentStore(root).readManifest(sourceId);
+  if (manifest?.publication?.chapters.length) return manifest.publication.chapters;
+  const segments = manifest?.segments ?? [];
   if (!segments.length) throw new Error(`PIPELINE_SOURCE_STAGE_REQUIRED: run compile-novel source --source ${sourceId} first.`);
   const metadata = chapterMetadataForSegments(segments);
   const chapters: SourceChapter[] = [];
@@ -39,13 +41,14 @@ export async function sourceChapters(root: string, sourceId: string): Promise<So
 export function prefixLimit(chapters: readonly SourceChapter[], sourceBytes: number, options: { throughChapter?: number; throughByte?: number }): number {
   if (options.throughChapter !== undefined && options.throughByte !== undefined) throw new Error("Choose --through-chapter or --through-byte, not both.");
   if (options.throughChapter !== undefined) {
+    if (!Number.isSafeInteger(options.throughChapter) || options.throughChapter < 1) throw new Error("Chapter numbers start at 1.");
     const chapter = chapters.find((item) => item.ordinal === options.throughChapter);
     if (!chapter) throw new Error(`Unknown chapter ${options.throughChapter}; the source has ${chapters.length} chapter(s).`);
     return chapter.endByte;
   }
   if (options.throughByte !== undefined) {
-    // Never cut a chapter's last sentence in half: snap to the containing chapter end when the byte falls on its final unit.
-    if (options.throughByte <= 0 || options.throughByte > sourceBytes) throw new Error(`--through-byte must be in 1..${sourceBytes}.`);
+    // Never round up into material beyond the selected boundary.
+    if (!Number.isSafeInteger(options.throughByte) || options.throughByte <= 0 || options.throughByte > sourceBytes) throw new Error(`--through-byte must be in 1..${sourceBytes}.`);
     return options.throughByte;
   }
   return sourceBytes;

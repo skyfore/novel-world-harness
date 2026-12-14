@@ -1,3 +1,4 @@
+import { readingBytes } from "../publication.js";
 import crypto from "node:crypto";
 import { Type } from "typebox";
 import { z } from "zod";
@@ -144,7 +145,7 @@ const addInput = z.object({
 
 function scopeCandidates(view: PipelineView, ctx: StageContext, scope: ScopePlan): CensusCandidate[] {
   const items = new Set(scope.items);
-  return censusCandidates(view.bytes, ctx.limit).filter((item) => items.has(item.id));
+  return censusCandidates(readingBytes(view.bytes, view.structure.publication), ctx.limit).filter((item) => items.has(item.id));
 }
 
 /** Census coverage: required candidates (frequency or speaker threshold) with a class. One implementation for the gate and the status report. */
@@ -159,7 +160,7 @@ export const censusStage: StageDefinition = {
   stage: "census",
   async plan(ctx, view) {
     const chapters = (await sourceChapters(ctx.root, ctx.sourceId)).filter((chapter) => chapter.startByte < ctx.limit);
-    const candidates = censusCandidates(view.bytes, ctx.limit);
+    const candidates = censusCandidates(readingBytes(view.bytes, view.structure.publication), ctx.limit);
     const scopes: ScopePlan[] = [];
     for (const chapter of chapters) {
       const inChapter = candidates.filter((item) => item.firstByte >= chapter.startByte && item.firstByte < chapter.endByte);
@@ -167,7 +168,7 @@ export const censusStage: StageDefinition = {
         const items = inChapter.slice(part * CENSUS_POLICY.maxCandidatesPerScope, (part + 1) * CENSUS_POLICY.maxCandidatesPerScope);
         if (!items.length) continue;
         scopes.push({ id: `census-${ctx.sourceId}-c${String(chapter.ordinal).padStart(3, "0")}-p${part}`, range: { startByte: chapter.startByte, endByte: Math.min(chapter.endByte, ctx.limit) },
-          items: items.map((item) => item.id), title: `${chapter.title ?? `chapter ${chapter.ordinal}`} candidates ${part * CENSUS_POLICY.maxCandidatesPerScope + 1}-${part * CENSUS_POLICY.maxCandidatesPerScope + items.length}` });
+          items: items.map((item) => item.id), title: `${(chapter.endByte <= ctx.limit && chapter.title) || `chapter ${chapter.ordinal}`} candidates ${part * CENSUS_POLICY.maxCandidatesPerScope + 1}-${part * CENSUS_POLICY.maxCandidatesPerScope + items.length}` });
       }
     }
     return scopes;
@@ -176,7 +177,7 @@ export const censusStage: StageDefinition = {
     // Time expressions are classified by the host once per source.
     if ((await ctx.store.census()).some((entry) => entry.decidedBy === "host")) return;
     const view = await loadPipelineView(ctx.root, ctx.sourceId);
-    const entries = censusTimeEntries(view.bytes, ctx.limit, scope.id);
+    const entries = censusTimeEntries(readingBytes(view.bytes, view.structure.publication), ctx.limit, scope.id);
     if (entries.length) await ctx.store.recordCensus(entries);
   },
   prompt(ctx, view, scope, previous) {
@@ -206,7 +207,7 @@ export const censusStage: StageDefinition = {
         input: classifyInput,
         async execute(input) {
           const view = await loadPipelineView(ctx.root, ctx.sourceId);
-          const byId = new Map(censusCandidates(view.bytes, ctx.limit).map((item) => [item.id, item]));
+          const byId = new Map(censusCandidates(readingBytes(view.bytes, view.structure.publication), ctx.limit).map((item) => [item.id, item]));
           const entries: CensusEntry[] = [];
           const result = await applyEach(input.items, async (item) => {
             const candidate = byId.get(item.candidate);

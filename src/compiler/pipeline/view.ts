@@ -1,3 +1,4 @@
+import { readingBytes } from "../publication.js";
 import { ActorModelStore } from "../../world/actors.js";
 import { CanonicalModelStore } from "../../world/canonical-model.js";
 import { InitialWorldStore } from "../../world/initial.js";
@@ -147,8 +148,9 @@ export async function loadPipelineView(workspaceRoot: string, sourceId: string):
 
   // Inventory: census lexicon for names and person cues; collisions from resolutions that bind one proper surface to several characters without a ranged decision.
   const lexicons = censusLexicons(census, decisions);
-  const names = buildLexicalInventory({ source: bytes, lexicon: lexicons.names });
-  const persons = buildLexicalInventory({ source: bytes, lexicon: lexicons.persons });
+  const reading = readingBytes(bytes, structure.publication);
+  const names = buildLexicalInventory({ source: reading, lexicon: lexicons.names });
+  const persons = buildLexicalInventory({ source: reading, lexicon: lexicons.persons });
   const ranged = new Set(decisions.filter((item) => item.ranges?.length).map((item) => item.surface));
   const resolved = buildCharacterLexicon({ entities: sourceEntities, annotations, entityResolutions });
   const inventory: LexicalInventory = { ...names, cues: persons.cues, lexicon: { entries: names.lexicon.entries, collisions: resolved.collisions.filter((item) => !ranged.has(item.surface)) } };

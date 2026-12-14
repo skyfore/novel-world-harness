@@ -37,7 +37,7 @@ export function windowUnits(structure: SourceStructureManifest, bytes: Uint8Arra
     const unit = units[ordinal]!;
     if (unit.anchor.endByte > range.endByte) break;
     result.push({ label: unitLabel(ordinal), unitId: unit.id, startByte: unit.anchor.startByte, endByte: unit.anchor.endByte,
-      text: slice(bytes, unit.anchor), narrative: unit.kind !== "non-scene" });
+      text: unit.kind === "non-scene" && structure.publication?.repeats.some(r => r.startByte <= unit.anchor.startByte && unit.anchor.endByte <= r.endByte) ? "" : slice(bytes, unit.anchor), narrative: unit.kind !== "non-scene" });
   }
   return result;
 }

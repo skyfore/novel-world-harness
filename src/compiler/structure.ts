@@ -7,6 +7,7 @@ import { readSourceMaterial } from "../storage/source-material-store.js";
 import type { SourceDocument } from "../storage/workspace-store.js";
 import { canonicalJson } from "../world/canonical.js";
 import { idSchema, textAnchorSchema } from "../world/model.js";
+import { inspectPublication, publicationSchema } from "./publication.js";
 import { sourceAnchorReader } from "./text-anchors.js";
 
 export const STRUCTURE_VERSION = 1 as const;
@@ -74,6 +75,7 @@ export const sourceStructureManifestSchema = z.object({
   sourceId: idSchema,
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   sourceBytes: z.number().int().positive(),
+  publication: publicationSchema.optional(),
   units: z.array(structuralUnitSchema).min(2),
   baseUnitIds: z.array(idSchema).min(1),
   discourseSegments: z.array(discourseSegmentSchema),
@@ -93,6 +95,7 @@ export async function materializeSourceStructure(
 ): Promise<SourceStructureManifest> {
   const bytes = await readSourceMaterial(workspaceRoot, source);
   const anchor = sourceAnchorReader(source.id, bytes);
+  const publication = inspectPublication(bytes);
   const rootId = unitId(source.id, "work", 0, bytes.byteLength);
   const units: StructuralUnit[] = [{
     version: 1,
@@ -107,8 +110,27 @@ export async function materializeSourceStructure(
   }];
   const baseUnitIds: string[] = [];
   let ordinal = 1;
+  const boundaries = new Set(publication.chapters.map(chapter => chapter.startByte));
+  for (const repeat of publication.repeats) {
+    boundaries.add(repeat.startByte);
+    boundaries.add(repeat.endByte);
+  }
+  const cuts = [...boundaries].sort((a, b) => a - b);
+  let edge = 0, reprint = 0;
+  const spans: ByteSpan[] = [];
   for (const span of paragraphSpans(bytes)) {
-    if (span.blank) {
+    let startByte = span.startByte;
+    while (edge < cuts.length && cuts[edge]! < span.endByte) {
+      const endByte = cuts[edge++]!;
+      if (endByte > startByte) spans.push({ startByte, endByte, blank: span.blank });
+      startByte = endByte;
+    }
+    spans.push({ ...span, startByte });
+  }
+  for (const span of spans) {
+    while (publication.repeats[reprint]?.endByte <= span.startByte) reprint++;
+    const repeat = publication.repeats[reprint];
+    if (span.blank || (repeat && repeat.startByte <= span.startByte && span.endByte <= repeat.endByte)) {
       const id = unitId(source.id, "non-scene", span.startByte, span.endByte);
       units.push({
         version: 1,
@@ -161,6 +183,7 @@ export async function materializeSourceStructure(
     sourceId: source.id,
     sourceSha256: source.contentSha256,
     sourceBytes: bytes.byteLength,
+    publication,
     units,
     baseUnitIds,
     discourseSegments: [],
@@ -206,7 +229,7 @@ export async function ensureSourceStructure(
 ): Promise<SourceStructureManifest> {
   const store = new SourceStructureStore(workspaceRoot);
   const current = await store.read(source.id);
-  if (current?.sourceSha256 === source.contentSha256 && current.sourceBytes === source.bytes) return current;
+  if (current?.publication && current.sourceSha256 === source.contentSha256 && current.sourceBytes === source.bytes) return current;
   const materialized = await materializeSourceStructure(workspaceRoot, source);
   await store.write(materialized);
   return materialized;

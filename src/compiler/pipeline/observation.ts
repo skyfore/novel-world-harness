@@ -80,8 +80,10 @@ export async function observationWindows(ctx: StageContext, view: PipelineView):
     let current: typeof units = [];
     const flush = () => {
       if (!current.length) return;
+      if (!current.some(unit => unit.text.trim())) { current = []; return; }
       const first = current[0]!, last = current.at(-1)!;
-      scopes.push({ id: `observation-${ctx.sourceId}-${first.label}`, range: { startByte: first.startByte, endByte: last.endByte }, items: [], title: `${chapter.title ?? `chapter ${chapter.ordinal}`} ${first.label}..${last.label}` });
+      const title = chapter.endByte <= ctx.limit ? chapter.title : undefined;
+      scopes.push({ id: `observation-${ctx.sourceId}-${first.label}`, range: { startByte: first.startByte, endByte: last.endByte }, items: [], title: `${title ?? `chapter ${chapter.ordinal}`} ${first.label}..${last.label}` });
       current = [];
     };
     for (const unit of units) {

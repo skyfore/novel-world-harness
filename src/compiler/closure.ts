@@ -1,3 +1,4 @@
+import { baseUnitOverlapIndex } from "./semantic-support.js";
 import { z } from "zod";
 import { contentHash } from "../world/canonical.js";
 import { predicateSchema, stateOperationSchema, validationIssueSchema } from "../world/model.js";
@@ -73,7 +74,9 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
   const snapshot = bundle.compilerSnapshot;
   if (snapshot.roleRoster) add("roster", bundle.source.id, snapshot.roleRoster);
   for (const unit of snapshot.structure.units) add("unit", unit.id, unit);
-  const baseUnits = snapshot.structure.units.filter((unit) => snapshot.structure.baseUnitIds?.includes(unit.id));
+  const overlappingUnits = baseUnitOverlapIndex(bundle);
+  const baseIds = new Set(snapshot.structure.baseUnitIds);
+  const baseUnits = snapshot.structure.units.filter(unit => baseIds.has(unit.id));
   for (const segment of snapshot.structure.discourseSegments ?? []) add("discourse", segment.id, segment);
   for (const annotation of snapshot.annotations) add("annotation", annotation.id, annotation);
   // Pi discourse observations live in SourceAnnotationStore; the structural
@@ -98,11 +101,15 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
     ]) if (nodes.get(`${ref.kind}/${ref.id}`)?.revisionHash !== ref.hash) issues.push({ code: "CLOSURE_REVISION_MISMATCH", message: `Perception ${observation.id} requires frozen ${ref.kind}/${ref.id}@${ref.hash}`, path: `perception-observation/${observation.id}` });
   }
   for (const acquisition of canonical.acquisitions ?? []) for (const ref of acquisition.revisions) if (nodes.get(`${ref.kind === "canonical-event" ? "event" : ref.kind === "process-template" ? "process" : ref.kind}/${ref.id}`)?.revisionHash !== ref.hash) issues.push({ code: "CLOSURE_REVISION_MISMATCH", message: `Acquisition ${acquisition.id} requires frozen ${ref.kind}/${ref.id}`, path: `acquisition/${acquisition.id}` });
+  const targets = new WeakMap<Node, Map<string, Node["dependsOn"][number]>>();
   const link = (node: Node, kind: ClosureKind, id: string, pointer = "") => {
     if (node.kind === kind && node.id === id) return;
     const target = nodes.get(key({ kind, id }));
-    let ref = node.dependsOn.find((x) => x.kind === kind && x.id === id);
-    if (!ref) { ref = { kind, id, ...(target ? { revisionHash: target.revisionHash } : {}), uses: [] }; node.dependsOn.push(ref); }
+    let byKey = targets.get(node);
+    if (!byKey) { byKey = new Map(); targets.set(node, byKey); }
+    const targetKey = key({ kind, id });
+    let ref = byKey.get(targetKey);
+    if (!ref) { ref = { kind, id, ...(target ? { revisionHash: target.revisionHash } : {}), uses: [] }; node.dependsOn.push(ref); byKey.set(targetKey, ref); }
     const purpose: z.infer<typeof dependencyUseSchema>["purpose"] = ["source", "unit", "evidence", "annotation", "discourse"].includes(kind) ? "evidence-support"
       : ["initial", "entry"].includes(node.kind) ? "entry-seed" : kind === "roster" ? "certificate"
         : ["action", "event-execution", "norm", "process"].includes(kind) ? "capability"
@@ -183,9 +190,7 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
     if (annotation.annotationType === "discourse-segment") link(nodes.get(`discourse/${annotation.id}`)!, "annotation", annotation.id);
     // Only annotations with schema-valid anchors enter production snapshots.
     if (!("sourceId" in annotation)) continue;
-    for (const anchor of annotationAnchors(annotation)) for (const unit of baseUnits) {
-      if (anchor.startByte < unit.anchor.endByte && anchor.endByte > unit.anchor.startByte) link(node, "unit", unit.id);
-    }
+    for (const unitId of overlappingUnits(annotationAnchors(annotation))) link(node, "unit", unitId);
   }
   const artifactKinds: Readonly<Record<string, ClosureKind>> = { entity: "entity", proposition: "proposition", attribution: "attribution", claim: "claim", event: "event", "canonical-event": "event", "event-participation": "participation", "event-relation": "event-relation", "spatial-relation": "spatial", "scene-occurrence": "scene", "event-frame": "frame", "semantic-effect": "semantic-effect", "perception-observation": "perception-observation", "acquisition": "acquisition", "utterance-expression": "utterance-expression", "action-schema": "action", "event-execution": "event-execution", "action-constraint": "constraint", "norm-template": "norm", "process-template": "process", rule: "rule", "world-rule": "rule", goal: "goal", "character-goal": "goal", model: "model", "character-model": "model", possibility: "possibility", "initial-world": "initial" };
   for (const binding of snapshot.evidenceBindings) {
@@ -193,9 +198,7 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
     const kind = artifactKinds[binding.artifactKind];
     const artifact = kind ? nodes.get(key({ kind, id: kind === "initial" ? bundle.source.id : binding.artifactId })) : undefined;
     if (artifact) link(artifact, "evidence", evidenceId);
-    for (const assertion of binding.assertions) for (const anchor of assertion.anchors) for (const unit of baseUnits) {
-      if (anchor.startByte < unit.anchor.endByte && anchor.endByte > unit.anchor.startByte) link(node, "unit", unit.id);
-    }
+    for (const unitId of overlappingUnits(binding.assertions.flatMap(assertion => assertion.anchors))) link(node, "unit", unitId);
   }
   // Legacy evidence and discourse anchors still participate in repair scope;
   // containment units (e.g. the whole work) must not expand every repair to the whole book.
@@ -208,11 +211,12 @@ export function buildPreparedClosure(bundle: ClosureInput): ClosureGraph {
       for (const reference of record[name]) {
         const span = reference?.span ?? reference;
         if (span?.sourceId !== bundle.source.id) continue;
-        for (const unit of baseUnits) {
-          const overlaps = typeof span.startByte === "number" && typeof span.endByte === "number"
-            ? span.startByte < unit.anchor.endByte && span.endByte > unit.anchor.startByte
-            : typeof span.startLine === "number" && typeof span.endLine === "number" && span.startLine <= unit.anchor.endLine && span.endLine >= unit.anchor.startLine;
-          if (overlaps) link(node, "unit", unit.id);
+        if (typeof span.startByte === "number" && typeof span.endByte === "number") {
+          for (const id of overlappingUnits([span])) link(node, "unit", id);
+        } else if (typeof span.startLine === "number" && typeof span.endLine === "number") {
+          for (const unit of baseUnits) {
+            if (span.startLine <= unit.anchor.endLine && span.endLine >= unit.anchor.startLine) link(node, "unit", unit.id);
+          }
         }
       }
     }

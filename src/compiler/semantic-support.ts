@@ -75,7 +75,7 @@ export function assessSemanticSupport(bundle: PreparedNovelBundle, reviews: read
  * Base source units overlapping a set of anchors, in structure order. Indexed
  * by start byte with a running maximum end so any unit layout stays exact.
  */
-function baseUnitOverlapIndex(bundle: PreparedNovelBundle): (anchors: ReadonlyArray<{ sourceId: string; startByte: number; endByte: number }>) => string[] {
+export function baseUnitOverlapIndex(bundle: { source: { id: string }; compilerSnapshot: Pick<PreparedNovelBundle["compilerSnapshot"], "structure"> }): (anchors: ReadonlyArray<{ sourceId: string; startByte: number; endByte: number }>) => string[] {
   const structure = bundle.compilerSnapshot.structure;
   const baseIds = new Set(structure.baseUnitIds);
   const units = structure.units.map((unit, order) => ({ id: unit.id, start: unit.anchor.startByte, end: unit.anchor.endByte, order }))

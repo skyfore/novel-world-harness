@@ -496,3 +496,4 @@ export { goldSliceSchema, scoreGoldSlice, draftGoldSliceFromReference, type Gold
 export { historicalImpact, compareHistoricalOrigins, compareOrigins, type HistoricalImpact } from "./world/history-impact.js";
 export { dueActivities, activityIssues, actorExpectations } from "./world/activities.js";
 export { reconcileLife } from "./compiler/pipeline/life.js";
+export { cutDependencies } from "./compiler/cut-admission-schema.js";

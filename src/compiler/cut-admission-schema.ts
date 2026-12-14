@@ -39,7 +39,8 @@ export const cutAdmissionSchema = z.object({
   actors: z.array(actorAdmissionSchema),
   blocking: z.array(validationIssueSchema),
   advisories: z.array(validationIssueSchema),
-  /** Event and scene nodes whose revision changes invalidate this cut; the full closure is bound by closureHash. */
+  /** First N shared dependencies, followed by this cut's own nodes. Legacy cuts list everything inline. */
+  dependencyPrefix: z.number().int().nonnegative().optional(),
   dependsOn: z.array(z.string().min(1)),
   closureHash: hashSchema,
 }).strict();
@@ -54,9 +55,19 @@ export const admissionManifestSchema = z.object({
   /** Farthest timeline position replayable contiguously from the opening; -1 when none is. */
   horizonIndex: z.number().int().min(-1),
   replay: z.object({ limitIndex: z.number().int().min(-1), failedEventId: idSchema.optional(), failure: z.string().optional() }).strict(),
+  dependencyOrder: z.array(z.string().min(1)).optional(),
   cuts: z.array(cutAdmissionSchema),
   /** Novel-wide issues: they gate only the certified tier. */
   globalIssues: z.array(validationIssueSchema),
-}).strict();
+}).strict().superRefine((manifest, ctx) => {
+  const count = manifest.dependencyOrder?.length ?? 0;
+  for (const [i, cut] of manifest.cuts.entries()) if ((cut.dependencyPrefix ?? 0) > count) {
+    ctx.addIssue({ code: "custom", path: ["cuts", i, "dependencyPrefix"], message: "Cut exceeds its shared dependency list" });
+  }
+});
 export type AdmissionManifest = z.infer<typeof admissionManifestSchema>;
+
+export function cutDependencies(manifest: AdmissionManifest, cut: CutAdmission): string[] {
+  return [...(manifest.dependencyOrder ?? []).slice(0, cut.dependencyPrefix ?? 0), ...cut.dependsOn].sort();
+}
 

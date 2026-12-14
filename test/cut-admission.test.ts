@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { admissionManifestSchema, cutDependencies } from "../src/compiler/cut-admission-schema.js";
 import { accountingBlockers, admissionManifestIssues, admittedEntries, assertCutAdmission, assertPlayableRevision, buildAdmissionManifest, cutIdFor, horizonFromBlockers } from "../src/compiler/cut-admission.js";
 import type { PreparedNovelBundle } from "../src/compiler/prepared-cache.js";
 import { buildRoleRoster, type RoleRosterReview } from "../src/compiler/role-roster.js";
@@ -56,6 +57,17 @@ function fixture(broken: boolean): PreparedNovelBundle {
 }
 
 describe("cut admission manifest", () => {
+  it("shares the replay prefix, adds only the current scene and resolves legacy lists", async () => {
+    const manifest = await buildAdmissionManifest(fixture(false), { probe: false });
+    const [first, second, third] = manifest.cuts;
+    expect(cutDependencies(manifest, first!)).toEqual(["event/arrival", "scene/scene-1"]);
+    expect(cutDependencies(manifest, second!)).toEqual(["event/arrival", "event/letter", "scene/scene-1", "scene/scene-2"]);
+    expect(cutDependencies(manifest, third!)).toHaveLength(6);
+    expect(third!.dependsOn).not.toContain("event/arrival");
+    expect(cutDependencies(manifest, { ...first!, dependencyPrefix: undefined, dependsOn: ["event/legacy"] })).toEqual(["event/legacy"]);
+    expect(admissionManifestSchema.safeParse({ ...manifest, dependencyOrder: [] }).success).toBe(false);
+  });
+
   it("admits the prefix before an injected replay failure, blocks later cuts and recovers monotonically", async () => {
     const broken = fixture(true);
     const manifest = await buildAdmissionManifest(broken);

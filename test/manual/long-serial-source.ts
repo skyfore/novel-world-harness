@@ -1,5 +1,5 @@
 // pnpm exec tsx test/manual/long-serial-source.ts
-// Measures source intake and evidence retrieval only, without any model calls.
+// Measures source intake, evidence retrieval and a synthetic dependency chain, without model calls.
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { ingestWorkspaceContent } from "../../src/commands/ingest.js";
 import { sourceChapters, prefixLimit } from "../../src/compiler/pipeline/source-stage.js";
 import { ScopeText, windowUnits } from "../../src/compiler/pipeline/text.js";
+import { AdmissionDependencies } from "../../src/compiler/admission-dependencies.js";
 
 const home = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-serial-"));
 process.env.NWH_HOME = home;
@@ -34,8 +35,22 @@ try {
   }
   assert.equal(cursor, document.bytes);
   assert.equal(prefixLimit(ranges, cursor, { throughChapter: 300 }), Buffer.byteLength(chapters.slice(0, 300).join("")));
+  const indexed = performance.now();
+  const events = Array.from({ length: 75_000 }, (_, i) => ({ eventId: "e" + i }));
+  const dependencies = new AdmissionDependencies({
+    issues: [], nodes: events.map(({ eventId }, i) => ({ kind: "event", id: eventId, revisionHash: document.contentSha256,
+      dependsOn: i ? [{ kind: "event", id: events[i - 1]!.eventId, uses: [] }] : [] })),
+  }, document.id, events, [{ node: "event/e300" }]);
+  assert.equal(dependencies.order.length, events.length);
+  for (let position = 0; position < events.length; position += 50) {
+    const cut = dependencies.at(position, ["event/e" + position]);
+    assert.equal(cut.dependencyPrefix, position);
+    assert.deepEqual(cut.dependsOn, ["event/e" + position]);
+    assert.equal(cut.unreviewed, position >= 300 ? 1 : 0);
+  }
   console.log({ han, bytes: cursor, chapters: ranges.length, units: structure.baseUnitIds.length,
-    seconds: (performance.now() - start) / 1000, maxRSSKiB: process.resourceUsage().maxRSS });
+    intakeSeconds: (indexed - start) / 1000, dependencyNodes: dependencies.order.length, cuts: events.length / 50,
+    dependencySeconds: (performance.now() - indexed) / 1000, maxRSSKiB: process.resourceUsage().maxRSS });
 } finally {
   await fs.rm(home, { force: true, recursive: true });
 }

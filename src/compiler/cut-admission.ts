@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { workspaceStateDir } from "../agent/runtime-paths.js";
-import { contentHash } from "../world/canonical.js";
 import { bundleCanonTimeline, cutIdFor, openingTimelineIndex, timelineBlockedFromIndex, timelineGroupStart, timelineIndex, TIMELINE_ADVISORY_CODES, type CanonTimeline } from "../world/canon-timeline.js";
 import { WorldContextStore } from "../world/context.js";
 import { WorldEngine } from "../world/engine.js";
@@ -13,7 +12,8 @@ import { WorldRuntime } from "../world/runtime.js";
 import { CanonReplayError, executeSceneEvent } from "../world/source-history.js";
 import { sceneLocationIssues } from "../world/scene-occurrence.js";
 import { assertPreparedReadiness, preparedSubjectHash, validateFrozenAccounting } from "./certification.js";
-import { buildPreparedClosure, type ClosureGraph } from "./closure.js";
+import { buildPreparedClosure } from "./closure.js";
+import { AdmissionDependencies } from "./admission-dependencies.js";
 import { issueAttributionCatalog, partitionIssueAttribution } from "./issue-attribution.js";
 import { probeEntry } from "./playability.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
@@ -51,7 +51,7 @@ export type PositionBlocker = { from: number; issue: ValidationIssue };
  * applies; the horizon is the contiguous replayable run from the opening.
  */
 export function horizonFromBlockers(baseline: number, size: number, blockers: readonly PositionBlocker[]): number {
-  const first = Math.min(size + 1, ...blockers.map((blocker) => blocker.from));
+  const first = blockers.reduce((first, blocker) => Math.min(first, blocker.from), size + 1);
   return first <= baseline ? baseline - 1 : first - 1;
 }
 
@@ -104,18 +104,17 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
 
   // 3. Dangling or invalid dependencies inside the cut's closure.
   const graph = buildPreparedClosure(bundle);
-  const closure = new ClosureIndex(graph);
+  const support = partitionIssueAttribution(assessSemanticSupport(bundle, bundle.readiness?.quality?.supportReviews).issues, catalog).attributed;
+  const closure = new AdmissionDependencies(graph, bundle.source.id, timeline.entries, support);
   const inputSplit = partitionIssueAttribution([...graph.issues, ...(options.inputIssues ?? [])], catalog);
-  const openingNodes = closure.reachable([`initial/${bundle.source.id}`]);
-  const prefixNodes: Array<Set<string>> = [];
-  let growing = new Set(openingNodes);
-  for (let position = 0; position <= size; position++) {
-    prefixNodes.push(growing);
-    if (position < size) growing = new Set([...growing, ...closure.reachable([`event/${timeline.entries[position]!.eventId}`])]);
-  }
+  const invalidByNode = new Map<string, ValidationIssue[]>();
   for (const issue of inputSplit.attributed) {
-    const from = prefixNodes.findIndex((nodes) => nodes.has(issue.node));
-    if (from >= 0) blockers.push({ from, issue: { code: "CUT_DEPENDENCY_INVALID", message: `${issue.code}: ${issue.message}`, path: issue.node } });
+    const failure = { code: "CUT_DEPENDENCY_INVALID", message: issue.code + ": " + issue.message, path: issue.node };
+    const from = closure.first.get(issue.node);
+    if (from !== undefined) blockers.push({ from, issue: failure });
+    const issues = invalidByNode.get(issue.node) ?? [];
+    issues.push(failure);
+    invalidByNode.set(issue.node, issues);
   }
 
   // 4. Constraint cycles block every later cut.
@@ -123,7 +122,6 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
   if (blockedFrom !== undefined) blockers.push({ from: blockedFrom + 1, issue: { code: "TIMELINE_CONSTRAINT_CYCLE", message: `A temporal constraint cycle at timeline index ${blockedFrom} must be reconciled first`, path: `event/${timeline.entries[blockedFrom]!.eventId}` } });
 
   const horizonIndex = horizonFromBlockers(baseline, size, blockers);
-  const support = partitionIssueAttribution(assessSemanticSupport(bundle, bundle.readiness?.quality?.supportReviews).issues, catalog).attributed;
   let certified = false;
   try { assertPreparedReadiness(input); certified = true; } catch { certified = false; }
 
@@ -137,18 +135,24 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
     if (sceneId && !cut.sceneIds.includes(sceneId)) cut.sceneIds = [...cut.sceneIds, sceneId].sort();
     descriptors.set(cutId, cut);
   };
-  for (const scene of bundle.canonical.sceneOccurrences) {
-    const starts = bundle.canonical.events.filter((event) => scene.eventIds.includes(event.id) || event.sceneOccurrenceIds?.includes(scene.id))
-      .map((event) => timelineGroupStart(timeline, event.id, index)).filter((value): value is number => value !== undefined);
-    if (starts.length) addCut(Math.min(...starts), scene.id);
+  const events = new Map(bundle.canonical.events.map(item => [item.id, item]));
+  const scenes = new Map(bundle.canonical.sceneOccurrences.map(item => [item.id, item]));
+  const sceneStarts = new Map<string, number>();
+  function recordStart(sceneId: string, eventId: string) {
+    const start = timelineGroupStart(timeline, eventId, index);
+    if (start !== undefined && scenes.has(sceneId)) sceneStarts.set(sceneId, Math.min(sceneStarts.get(sceneId) ?? start, start));
   }
+  for (const scene of scenes.values()) for (const id of scene.eventIds) recordStart(scene.id, id);
+  for (const event of events.values()) for (const id of event.sceneOccurrenceIds ?? []) recordStart(id, event.id);
+  for (const [id, start] of sceneStarts) addCut(start, id);
   addCut(baseline);
-  for (const event of bundle.canonical.events) if (event.characterEntryCheckpoints?.length) {
+  for (const event of events.values()) if (event.characterEntryCheckpoints?.length) {
     const start = timelineGroupStart(timeline, event.id, index);
     if (start !== undefined) addCut(start);
   }
-
-  const candidates = options.entryCandidates ?? sceneEntryCandidates(baseline);
+  const advisoryPositions = timeline.issues.filter(issue => TIMELINE_ADVISORY_CODES.has(issue.code) && issue.path?.startsWith("event/"))
+    .map(issue => ({ issue, position: index.get(issue.path!.slice(6)) ?? Infinity }));
+  const candidates = options.entryCandidates ?? sceneEntryCandidates(baseline, events, scenes);
   const probing = options.probe !== false ? await ProbeWorld.open(bundle, subjectHash) : undefined;
   const cuts: CutAdmission[] = [];
   try {
@@ -156,14 +160,13 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
       const blocking = blockers.filter((blocker) => cut.index >= blocker.from).map((blocker) => blocker.issue);
       if (cut.index < baseline) blocking.push({ code: "CUT_BEFORE_OPENING", message: "This cut precedes the frozen opening; replay needs a complete historical checkpoint" });
       const sceneNodes = cut.sceneIds.map((id) => `scene/${id}`);
-      const nodes = new Set([...prefixNodes[cut.index]!, ...closure.reachable(sceneNodes)]);
-      for (const issue of inputSplit.attributed) if (sceneNodes.includes(issue.node)) blocking.push({ code: "CUT_DEPENDENCY_INVALID", message: `${issue.code}: ${issue.message}`, path: issue.node });
-      const completed = timeline.entries.slice(0, cut.index).map((entry) => entry.eventId);
+      const { dependsOn, dependencyPrefix, closureHash, unreviewed } = closure.at(cut.index, sceneNodes);
+      // A scene starts before its first event. A bad future outcome need not invalidate the state before it.
+      for (const node of sceneNodes) for (const issue of invalidByNode.get(node) ?? []) blocking.push(issue);
       const advisories = [
-        ...timeline.issues.filter((issue) => TIMELINE_ADVISORY_CODES.has(issue.code) && completed.some((id) => issue.path === `event/${id}`)),
-        ...sceneLocationIssues(bundle.canonical.sceneOccurrences.filter((scene) => cut.sceneIds.includes(scene.id))),
+        ...advisoryPositions.filter(entry => entry.position < cut.index).map(entry => entry.issue),
+        ...sceneLocationIssues(cut.sceneIds.map(id => scenes.get(id)!)),
       ];
-      const unreviewed = support.filter((issue) => nodes.has(issue.node));
       const actors: ActorAdmission[] = [];
       for (const candidate of candidates(bundle, cut)) {
         const actor: ActorAdmission = { actorId: candidate.actorId, tier: "blocked", entryBasis: candidate.entryBasis, probes: [], issues: [] };
@@ -182,8 +185,8 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
         actor.probes = result.probes;
         actor.issues.push(...result.issues);
         if (result.status !== "ready") { actor.tier = "replayable"; continue; }
-        actor.tier = unreviewed.length ? "enterable" : certified ? "certified" : "reviewed";
-        if (unreviewed.length) actor.issues.push({ code: "CUT_MECHANISM_SUPPORT_UNREVIEWED", message: `${unreviewed.length} executable field(s) in this cut's closure lack independent mechanism review` });
+        actor.tier = unreviewed ? "enterable" : certified ? "certified" : "reviewed";
+        if (unreviewed) actor.issues.push({ code: "CUT_MECHANISM_SUPPORT_UNREVIEWED", message: `${unreviewed} executable field(s) in this cut's closure lack independent mechanism review` });
       }
       const best = actors.reduce<AdmissionTier>((tier, actor) => tierAtLeast(actor.tier, tier) ? actor.tier : tier, "replayable");
       cuts.push(cutAdmissionSchema.parse({
@@ -192,8 +195,7 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
         tier: blocking.length ? "blocked" : best,
         actors: actors.sort((a, b) => a.actorId.localeCompare(b.actorId)),
         blocking: dedupeIssues(blocking), advisories,
-        dependsOn: [...nodes].filter((node) => node.startsWith("event/") || node.startsWith("scene/")).sort(),
-        closureHash: contentHash([...nodes].sort().map((node) => [node, closure.revision(node) ?? null])),
+        dependsOn, dependencyPrefix, closureHash,
       }));
     }
   } finally {
@@ -202,7 +204,7 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
 
   return admissionManifestSchema.parse({
     version: 1, sourceId: bundle.source.id, subjectHash, timelineHash: timeline.hash, baselineIndex: baseline, horizonIndex,
-    replay, cuts, globalIssues: dedupeIssues([...accountingSplit.global, ...inputSplit.global]),
+    replay, dependencyOrder: closure.order, cuts, globalIssues: dedupeIssues([...accountingSplit.global, ...inputSplit.global]),
   });
 }
 
@@ -211,15 +213,19 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
  * opening position, actors with a compiled checkpoint on the cut's event, and
  * actors present in a scene that starts there. deriveSceneEntrySeed decides.
  */
-function sceneEntryCandidates(baseline: number): NonNullable<AdmissionOptions["entryCandidates"]> {
-  let openingActors: Set<string> | undefined;
+function sceneEntryCandidates(
+  baseline: number,
+  events: ReadonlyMap<string, PreparedNovelBundle["canonical"]["events"][number]>,
+  scenes: ReadonlyMap<string, PreparedNovelBundle["canonical"]["sceneOccurrences"][number]>,
+): NonNullable<AdmissionOptions["entryCandidates"]> {
+  let openingActors: Set<string> | undefined, characters: Set<string> | undefined;
   return (bundle, cut) => {
     openingActors ??= new Set(deriveCharacterEntryOptions(bundle).filter((option) => option.entry.kind === "opening").map((option) => option.actorId));
-    const characters = new Set(bundle.canonical.entities.filter((entity) => entity.kind === "character").map((entity) => entity.id));
-    const event = bundle.canonical.events.find((item) => item.id === cut.beforeEventId);
+    characters ??= new Set(bundle.canonical.entities.filter((entity) => entity.kind === "character").map((entity) => entity.id));
+    const event = events.get(cut.beforeEventId);
     const checkpointActors = new Set((event?.characterEntryCheckpoints ?? []).map((checkpoint) => checkpoint.actorId));
-    const present = bundle.canonical.sceneOccurrences.filter((scene) => cut.sceneIds.includes(scene.id)).flatMap((scene) => scene.presentActorIds);
-    const actors = new Set([...(cut.index === baseline ? openingActors : []), ...checkpointActors, ...present].filter((id) => characters.has(id)));
+    const present = cut.sceneIds.flatMap(id => scenes.get(id)!.presentActorIds);
+    const actors = new Set([...(cut.index === baseline ? openingActors : []), ...checkpointActors, ...present].filter((id) => characters!.has(id)));
     return [...actors].sort().map((actorId): CutEntryCandidate => ({
       actorId,
       entryBasis: cut.index === baseline && openingActors!.has(actorId) ? "opening" : checkpointActors.has(actorId) ? "checkpoint" : "derived",
@@ -277,41 +283,6 @@ export function assertPlayableRevision(bundle: PreparedNovelBundle, minimum: Adm
 
 function dedupeIssues(issues: readonly ValidationIssue[]): ValidationIssue[] {
   return [...new Map(issues.map((issue) => [`${issue.code}/${issue.path ?? ""}/${issue.message}`, issue])).values()];
-}
-
-/** Memoized transitive dependencies over the closure graph. */
-class ClosureIndex {
-  private readonly edges = new Map<string, string[]>();
-  private readonly revisions = new Map<string, string>();
-  private readonly memo = new Map<string, Set<string>>();
-  constructor(graph: ClosureGraph) {
-    for (const node of graph.nodes) {
-      const key = `${node.kind}/${node.id}`;
-      this.revisions.set(key, node.revisionHash);
-      this.edges.set(key, node.dependsOn.map((ref) => `${ref.kind}/${ref.id}`));
-    }
-  }
-  revision(node: string): string | undefined { return this.revisions.get(node); }
-  reachable(roots: readonly string[]): Set<string> {
-    const result = new Set<string>();
-    for (const root of roots) for (const node of this.from(root)) result.add(node);
-    return result;
-  }
-  private from(root: string): Set<string> {
-    const cached = this.memo.get(root);
-    if (cached) return cached;
-    const seen = new Set<string>([root]);
-    const pending = [root];
-    while (pending.length) for (const next of this.edges.get(pending.pop()!) ?? []) {
-      if (seen.has(next)) continue;
-      const known = this.memo.get(next);
-      if (known) { for (const node of known) seen.add(node); continue; }
-      seen.add(next);
-      pending.push(next);
-    }
-    this.memo.set(root, seen);
-    return seen;
-  }
 }
 
 /** A scratch world on the production engine for deterministic entry probes. */

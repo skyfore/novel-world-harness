@@ -35,6 +35,20 @@ function unknownReason(measure: CompletenessMeasure, report: WorldCompletenessRe
   return null;
 }
 
+/** Keep admission diagnostics visible even when a long list of held scopes fills the CLI preview. */
+export function closureFailureSummary(closure: Pick<PipelineClosure, "issues" | "admission">): string {
+  const details = closure.issues.filter(issue => !issue.startsWith("scope "));
+  const scopes = closure.issues.length - details.length;
+  const firstFailure = closure.admission?.enterable === 0 && closure.admission.failures[0];
+  const preview = [
+    ...details.filter(issue => issue.startsWith("entry assessment unavailable") || issue.startsWith("no cut admits")),
+    ...(firstFailure ? [`Entry for ${firstFailure.actorId}: ${firstFailure.reasons[0]}`] : []),
+    ...(scopes ? [`${scopes} held or unfinished scopes. See compile-novel status.`] : []),
+    ...details,
+  ];
+  return [...new Set(preview)].slice(0, 20).join("; ");
+}
+
 export async function checkPipelineClosure(root: string, sourceId: string, limit: number, options: { admission?: AdmissionManifest | null; minimumAdmissionTier?: AdmissionTier; cacheRoot?: string } = {}): Promise<PipelineClosure> {
   const view = await loadPipelineView(root, sourceId);
   const threshold = playMinimum(options.minimumAdmissionTier);

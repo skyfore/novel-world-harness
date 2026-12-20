@@ -14,7 +14,7 @@ import { utteranceExpressionSchema, validateUtteranceExpression, validateUtteran
 import { validateGoalExpressions, validateGoalExpressionEvidence } from "../world/conditional-expression.js";
 import { validateAgencyProfile, validateAgencyProfileEvidence } from "../world/agency-profile.js";
 import { validateSourceLocalIdentityEvidence } from "../world/identity-consumption.js";
-import { semanticEffectSchema, validateSemanticEffect, validateSemanticEffectEvidence, type SemanticEffect } from "../world/semantic-effect.js";
+import { effectOccurrenceIssues, effectsByEvent, semanticEffectSchema, validateSemanticEffect, validateSemanticEffectEvidence, type SemanticEffect } from "../world/semantic-effect.js";
 import { applyEventExecutions, eventExecutionSchema, validateEventExecutions, type EventExecution } from "../world/event-execution.js";
 import type { z } from "zod";
 import { EvidenceVerifier, validateEntityNameEvidence } from "./evidence.js";
@@ -169,6 +169,9 @@ export type BatchAcceptResult = {
   blocked: Array<{ id: string; kind: CanonicalProposalKind; errors: ValidationIssue[] }>;
   staging: Array<{ id: string; kind: string }>;
 };
+
+// One reverse index per catalog snapshot. addToCatalog invalidates it on effect edits.
+const occurrenceEffects = new WeakMap<Map<string, SemanticEffect>, ReturnType<typeof effectsByEvent>>();
 
 export class CompilerValidator {
   constructor(
@@ -466,6 +469,14 @@ export class CompilerValidator {
     catalog: CompilerValidationCatalog,
   ): void {
     if (!event.evidence.length) errors.push(issue("MISSING_EVIDENCE", `Event ${event.id} has no source evidence`, "evidence"));
+    if (catalog.semanticEffects?.size) {
+      let index = occurrenceEffects.get(catalog.semanticEffects);
+      if (!index) {
+        index = effectsByEvent(catalog.semanticEffects.values());
+        occurrenceEffects.set(catalog.semanticEffects, index);
+      }
+      errors.push(...effectOccurrenceIssues(event, index.get(event.id) ?? [], "event"));
+    }
     if (event.observedOutcome.operations.length > 16) {
       errors.push(issue("OVERSIZED_CANONICAL_EVENT", `Event ${event.id} contains more than 16 typed state effects and must be split at a genuine causal boundary`, "observedOutcome.operations"));
     }
@@ -1869,7 +1880,11 @@ function addToCatalog(catalog: CompilerValidationCatalog, kind: CanonicalProposa
   if (kind === "event-participation") { const value = eventParticipationSchema.parse(payload); catalog.eventParticipations.set(value.id, value); }
   if (kind === "event-relation") { const value = eventRelationSchema.parse(payload); catalog.eventRelations.set(value.id, value); }
   if (kind === "scene-occurrence") { const value = sceneOccurrenceSchema.parse(payload); catalog.sceneOccurrences.set(value.id, value); }
-  if (kind === "semantic-effect") { const value = semanticEffectSchema.parse(payload); (catalog.semanticEffects ??= new Map()).set(value.id, value); }
+  if (kind === "semantic-effect") {
+    const value = semanticEffectSchema.parse(payload);
+    (catalog.semanticEffects ??= new Map()).set(value.id, value);
+    occurrenceEffects.delete(catalog.semanticEffects);
+  }
   if (kind === "perception-observation") { const value = perceptionObservationSchema.parse(payload); (catalog.perceptionObservations ??= new Map()).set(value.id, value); }
   if (kind === "acquisition") { const value = acquisitionSchema.parse(payload); (catalog.acquisitions ??= new Map()).set(value.id, value); }
   if (kind === "utterance-expression") { const value = utteranceExpressionSchema.parse(payload); (catalog.utteranceExpressions ??= new Map()).set(value.id, value); }

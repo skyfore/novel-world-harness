@@ -36,6 +36,7 @@ export const lifeStage: StageDefinition = {
       "Read this passage independently. You have no cast, scene list, plot outline or proposed world facts.",
       "Follow daily work, changes of custody, unpaid costs, absent providers, return journeys, information delays, promises, repeated chances, instruction and inherited practices. Include unnamed people.",
       "For each dependency record the exact words at its origin and who must next act, pay, wait or notice a failure. Preserve different hearers and uncertain explanations separately. Never infer recurrence from one draw or a negative fact from a missing record.",
+      "A stated journey or transfer requires actual movement or a change of custody. Preserve denials, attempts and plans in the review and record any stated consequences separately. Do not demand a completed transition for them. Cite only the words for this dependency.",
       "Review in both directions. For each result ask what work made it possible. For each departure or commitment look for an arrival, receipt or unresolved obligation. Give a reason if none are present.",
       "Submit one record_life_review then finish_scope. These observations are audit leads and do not establish world truth.",
       new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range)).render(),

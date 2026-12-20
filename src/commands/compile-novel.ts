@@ -1,4 +1,5 @@
 import { SegmentStore } from "../compiler/segments.js";
+import { compilerSolDefault } from "../agent/sol-model.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { PreparedNovelCache } from "../compiler/prepared-cache.js";
@@ -6,8 +7,8 @@ import { preparedSubjectHash } from "../compiler/certification.js";
 import { assertPlayableRevision, admittedEntries } from "../compiler/cut-admission.js";
 import { DEFAULT_MINIMUM_ADMISSION_TIER } from "../compiler/cut-admission-schema.js";
 import { PiStageAgent, type StageAgent } from "../compiler/pipeline/agent.js";
-import { checkPipelineClosure } from "../compiler/pipeline/closure.js";
-import { pipelineContext, runGapLoop, runPipelineStage, type PipelineOptions } from "../compiler/pipeline/compile.js";
+import { checkPipelineClosure, closureFailureSummary } from "../compiler/pipeline/closure.js";
+import { pipelineContext, runGapLoop, runPipelineStage, summarizeGapRounds, type PipelineOptions } from "../compiler/pipeline/compile.js";
 import { releaseHeldScopes } from "../compiler/pipeline/runner.js";
 import { prefixLimit, prepareSourceStage } from "../compiler/pipeline/source-stage.js";
 import { PipelineStore } from "../compiler/pipeline/store.js";
@@ -157,6 +158,10 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
   const { previous, selections, config } = settingsFromFile ?? await loadSettings(source.id);
   if (previous && previous.sourceSha256 !== source.contentSha256) throw new Error("NOVEL_SOURCE_CHANGED: the saved run belongs to another source hash. Inspect the source registration; do not retry unchanged.");
   const run = previous ?? newNovelCompilationRun(source);
+  if (!request.agent && !selections.model && !config?.llm && (!request.phase || request.phase === "source" || PIPELINE_PHASES.some(phase => phase === request.phase))) {
+    const selected = await compilerSolDefault(root);
+    if (selected) selections.model = selected;
+  }
   if (request.throughChapter !== undefined || request.throughByte !== undefined) {
     run.limit = prefixLimit(await prepareSourceStage(root, source), source.bytes, selections);
   }
@@ -194,9 +199,9 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
   const execute = async (phase: NovelCompilationPhase) => {
     options.signal?.throwIfAborted();
     if ((PIPELINE_PHASES as readonly string[]).includes(phase)) {
-      const summary = phase === "gaps" ? (await runGapLoop(pipeline)).at(-1)! : await runPipelineStage(pipeline, phase as typeof PIPELINE_PHASES[number]);
+      const summary = phase === "gaps" ? summarizeGapRounds(await runGapLoop(pipeline)) : await runPipelineStage(pipeline, phase as typeof PIPELINE_PHASES[number]);
       run.limit = (await pipelineContext(pipeline)).limit;
-      report(`${phase}: ${summary.completed.length} completed, ${summary.skipped.length} already passing, ${summary.held.length} held; $${summary.usage.cost.toFixed(4)} nominal.`);
+      report(`${phase}: ${summary.completed.length} completed, ${summary.skipped.length} already passing, ${summary.held.length} held, ${summary.usage.requests} requests, $${summary.usage.cost.toFixed(4)} nominal.`);
       return;
     }
     switch (phase) {
@@ -215,7 +220,7 @@ async function compileNovelLocked(request: CompileNovelOptions): Promise<NovelCo
         const closure = await checkPipelineClosure(root, source.id, limit, { minimumAdmissionTier, cacheRoot: options.cacheRoot });
         run.closure = closure;
         await store.write(run);
-        if (!closure.passed) throw new Error(`COMPILATION_CLOSURE_BLOCKED: ${closure.issues.slice(0, 20).join("; ")}`);
+        if (!closure.passed) throw new Error(`COMPILATION_CLOSURE_BLOCKED: ${closureFailureSummary(closure)}`);
         report("Closure passed: structure, completeness and admission checked; independent certification remains separate.");
         break;
       }

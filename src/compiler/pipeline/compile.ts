@@ -11,7 +11,7 @@ import { rosterStage } from "./roster.js";
 import { runStage, type PipelineModelStage, type StageContext, type StageDefinition, type StageRunSummary } from "./runner.js";
 import { scenesStage } from "./scenes.js";
 import { prefixLimit, prepareSourceStage } from "./source-stage.js";
-import { PipelineStore, type PipelineRun } from "./store.js";
+import { addUsage, emptyUsage, PipelineStore, type PipelineRun } from "./store.js";
 import { worldStage } from "./world.js";
 
 /**
@@ -72,6 +72,20 @@ export async function runGapLoop(options: PipelineOptions, maxRounds = 5): Promi
     if (!summary.completed.length) break;
   }
   return rounds;
+}
+
+/** The final round normally does no work. Account for every model call, with one latest status per scope. */
+export function summarizeGapRounds(rounds: readonly StageRunSummary[]): StageRunSummary {
+  const status = new Map<string, "completed" | "skipped" | "held">();
+  const summary: StageRunSummary = { stage: "gaps", completed: [], skipped: [], held: [], usage: emptyUsage() };
+  for (const round of rounds) {
+    summary.usage = addUsage(summary.usage, round.usage);
+    for (const state of ["completed", "skipped", "held"] as const) {
+      for (const id of round[state]) status.set(id, state);
+    }
+  }
+  for (const [id, state] of status) summary[state].push(id);
+  return summary;
 }
 
 export type PipelineResult = { limit: number; stages: StageRunSummary[]; gaps: StageRunSummary[]; closure: PipelineClosure };

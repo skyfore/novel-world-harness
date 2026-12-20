@@ -7,9 +7,9 @@ import { identityTools } from "./identity.js";
 import { observationTools, observationWindows } from "./observation.js";
 import { openingTools } from "./opening.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
-import { sceneTools } from "./scenes.js";
+import { boundEvents, eventsInScope, sceneTools } from "./scenes.js";
 import { ScopeText, windowUnits } from "./text.js";
-import { sourceReadingTools, worldWorkItems } from "./world.js";
+import { describeItem, sourceReadingTools, worldWorkItems } from "./world.js";
 import { ENTITY_CENSUS_CLASSES, measureView, type PipelineView } from "./view.js";
 
 /**
@@ -18,9 +18,8 @@ import { ENTITY_CENSUS_CLASSES, measureView, type PipelineView } from "./view.js
  * range plus a target — so every measure that can be a gap has a repair path.
  * Items that hold the cut horizon back (unaccounted units) come first, then
  * the layer dependency order (observation, identity, scenes, world). Any
- * stage's tools may be used inside a scope (decision D3). A scope completes
- * when its target leaves the queue (fixed, or closed by a reviewed
- * disposition); one failing twice is held and the loop moves on.
+ * stage's tools may be used inside a scope (decision D3). All targets
+ * must leave the queue before the scope passes. Exhausted scopes are held.
  *
  * Range items are grouped per observation window (observation and identity)
  * or per discourse segment / scene (scenes), so a book yields a bounded
@@ -127,8 +126,12 @@ export function gapItems(view: PipelineView, report: WorldCompletenessReport, li
     ...(q.unpositionedOpening.length ? [{ key: "opening", layer: "scenes" as const, range: whole, opening: true,
       describe: `Opening characters with no starting location: ${idList(q.unpositionedOpening)}. Re-propose the initial world (propose_initial_world) with their positions.` }] : []),
     // World.
-    ...worldWorkItems(report).map((item) => ({ key: `world:${item}`, layer: "world" as const, range: whole, describe: `World work item ${item}.` })),
+    ...worldWorkItems(report).map(item => ({
+      key: `world:${item}`, layer: "world" as const, describe: describeItem(view, report, item),
+      ...(item.startsWith("key-event:") ? omitKey(eventHome(item.slice("key-event:".length))) : { range: whole }),
+    })),
   ];
+  for (const item of items) if (item.range.endByte > limit) item.range = { ...item.range, endByte: limit };
   return items.sort((a, b) => Number(Boolean(b.blocksHorizon)) - Number(Boolean(a.blocksHorizon))
     || (a.blocksHorizon && b.blocksHorizon ? a.range.startByte - b.range.startByte : 0)
     || LAYER_ORDER.indexOf(a.layer) - LAYER_ORDER.indexOf(b.layer) || a.range.startByte - b.range.startByte || a.key.localeCompare(b.key));
@@ -157,27 +160,96 @@ async function currentItems(ctx: StageContext, view: PipelineView): Promise<GapI
     const home = windows.find(range => range.startByte <= span.startByte! && range.endByte >= span.endByte!);
     if (!home) continue;
     const segment = segments.find(annotation => annotation.anchors.some(a => a.startByte <= span.startByte! && a.endByte >= span.endByte!));
+    const range = segment ? { startByte: Math.min(...segment.anchors.map(a => a.startByte)), endByte: Math.min(ctx.limit, Math.max(...segment.anchors.map(a => a.endByte))) } : home;
     items.push({ key: "life-" + finding.kind + "-" + span.startByte + "-" + span.endByte,
-      range: home, layer: "world", ...(segment ? { segmentId: segment.id } : {}),
-      describe: "Independent reading found an unrepresented " + finding.kind + ". " + finding.summary + " Check: " + finding.revisit
-        + ". Re-read the passage. Require a source-grounded typed effect or preserve the gap." });
+      range, layer: "world", ...(segment ? { segmentId: segment.id } : {}),
+      describe: `${finding.kind} at bytes ${span.startByte}-${span.endByte}: ${finding.summary} Check: ${finding.revisit}` });
   }
   return items;
+}
+
+const KEY_EVENT = "world:key-event:";
+const BATCH_SIZE = 6;
+const targetKeys = (items: readonly string[]) => items.filter(key => !key.startsWith("segment:") && key !== "tools:opening");
+
+/** Batch only like targets in the same passage. A pending review owns its remaining targets even if its neighbours close. */
+export function planGapScopes(sourceId: string, items: GapItem[], receipts: PipelineView["receipts"]): ScopePlan[] {
+  const reserved = new Map<string, string>();
+  for (const receipt of receipts) {
+    if (receipt.stage === "gaps" && receipt.status !== "completed") {
+      for (const key of targetKeys(receipt.items)) reserved.set(key, receipt.id);
+    }
+  }
+  const batches: GapItem[][] = [];
+  const active = new Map<string, GapItem[]>();
+  // A single span can have several descriptions of the same dependency.
+  const unique = new Map<string, GapItem>();
+  for (const item of items) {
+    const previous = unique.get(item.key);
+    unique.set(item.key, previous ? { ...item, describe: previous.describe + "\n" + item.describe } : item);
+  }
+  for (const item of unique.values()) {
+    const family = item.key.startsWith(KEY_EVENT) ? "causality" : item.key.startsWith("life-") ? "life" : undefined;
+    const owner = reserved.get(item.key);
+    const group = owner ?? (family ? JSON.stringify([family, item.segmentId, item.range.startByte, item.range.endByte]) : item.key);
+    let batch = active.get(group);
+    if (!batch || (!owner && batch.length === BATCH_SIZE)) {
+      batch = [];
+      active.set(group, batch);
+      batches.push(batch);
+    }
+    batch.push(item);
+  }
+  return batches.map(batch => {
+    const first = batch[0]!;
+    const keys = batch.map(item => item.key);
+    return {
+      id: reserved.get(first.key) ?? scopeIdFor(sourceId, keys.length === 1 ? first.key : JSON.stringify(keys)),
+      range: first.range,
+      items: [...keys, ...(first.segmentId ? [`segment:${first.segmentId}`] : []), ...(first.opening ? ["tools:opening"] : [])],
+      title: `${first.layer}: ${batch.map(item => item.describe).join("\n")}`,
+    };
+  });
+}
+
+function eventContext(view: PipelineView, scope: ScopePlan, limit: number): string[] {
+  const local = new Set(eventsInScope(view, scope.range));
+  const targets = new Set(scope.items.filter(key => key.startsWith(KEY_EVENT)).map(key => key.slice(KEY_EVENT.length)));
+  const mentions = new Map<string, string[]>();
+  for (const [mention, event] of boundEvents(view)) mentions.set(event, [...(mentions.get(event) ?? []), mention]);
+  const visible = view.bundle.canonical.events.filter(event => event.evidence.every(ref => ref.span.endByte !== undefined && ref.span.endByte <= limit));
+  const events = visible.filter(event => targets.has(event.id) || local.has(event.id))
+    .sort((a, b) => Number(targets.has(b.id)) - Number(targets.has(a.id))).slice(0, 40);
+  if (!events.length) return [];
+  const outside = targets.size ? visible.filter(event => !local.has(event.id) && !targets.has(event.id)).slice(0, 40) : [];
+  return ["Existing events (reuse IDs and retain time and participants):", ...events.map(event => JSON.stringify({
+    id: event.id, title: event.title, mentions: mentions.get(event.id) ?? [], storyTime: event.storyTime, participants: event.participants,
+  })), ...outside.map(event => `Elsewhere (verify source): ${event.id} ${event.title}`)];
 }
 
 export const gapsStage: StageDefinition = {
   stage: "gaps",
   async plan(ctx, view) {
-    return (await currentItems(ctx, view)).map((item): ScopePlan => ({
-      id: scopeIdFor(ctx.sourceId, item.key), range: item.range,
-      items: [item.key, ...(item.segmentId ? [`segment:${item.segmentId}`] : []), ...(item.opening ? ["tools:opening"] : [])], title: `${item.layer}: ${item.describe}` }));
+    const plan = planGapScopes(ctx.sourceId, await currentItems(ctx, view), view.receipts);
+    const planned = new Set(plan.map(scope => scope.id));
+    // A released review can already be answered by neighbouring work. Run its
+    // gate once so the receipt cannot remain "running" forever. Never release holds here.
+    for (const receipt of view.receipts) {
+      if (receipt.stage === "gaps" && receipt.status === "running" && receipt.range.endByte <= ctx.limit && !planned.has(receipt.id)) {
+        plan.push({ id: receipt.id, items: receipt.items, range: receipt.range, title: "Recheck previously open targets" });
+      }
+    }
+    return plan;
   },
   prompt(ctx, view, scope, previous) {
     const text = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range));
     const whole = scope.range.startByte === 0 && scope.range.endByte >= ctx.limit;
     return [
       `Gap repair. Target: ${scope.title}`,
-      "You may use any observation, identity, scene or world tool inside this scope. Fix exactly this target from the text, or record a reviewed conclusion where one is legal; then call finish_scope.",
+      "Repair only these targets. Batch related items in one call. Use describe_artifact for the exact payload shape. Call finish_scope to check progress. If evidence or a typed mechanism is missing, explain the remaining gap and stop. Do not repeat a failed call unchanged.",
+      scope.items[0]?.startsWith(KEY_EVENT) ? "Use only supported causal dependencies. Sequence alone does not establish a cause. Never invent a connection to close the gate." : "",
+      scope.items[0]?.startsWith("life-") ? "Require a typed consequence at the cited words. For actual transfers use artifact.custodian or artifact.owner, for actual journeys character.location. Cite the exact expectation for a matching goal. A plan, failed attempt or negation does not license a state change. Preserve unsupported gaps." : "",
+      ...(scope.items.some(key => key.startsWith("segment:") || key.startsWith(KEY_EVENT)) ? eventContext(view, scope, ctx.limit) : []),
       previous ? `Previous attempt failed: ${previous.checks.filter((check) => !check.passed).map((check) => `${check.id}: ${check.detail}`).join("; ")}` : "",
       "Entities:", ...view.bundle.canonical.entities.map((entity) => `${entity.id} (${entity.kind}) ${entity.canonicalName}`),
       whole ? "Use search_source / read_units to find the text." : `--- scope text ---\n${text.render()}`,
@@ -185,19 +257,23 @@ export const gapsStage: StageDefinition = {
   },
   tools(ctx, scope) {
     const segment = scope.items.find((item) => item.startsWith("segment:"))?.slice("segment:".length);
+    const world = [...artifactTools(ctx, scope, { startByte: 0, endByte: ctx.limit }), ...sourceReadingTools(ctx)];
+    if (scope.items[0]?.startsWith(KEY_EVENT)) return world;
     const names = new Set<string>();
     // One tool per name: later families do not shadow earlier ones.
     return [
       ...observationTools(ctx, scope), ...identityTools(ctx, scope),
       ...(segment ? sceneTools(ctx, { ...scope, items: [segment] }) : []),
       ...(scope.items.includes("tools:opening") ? openingTools(ctx, scope) : []),
-      ...artifactTools(ctx, scope, { startByte: 0, endByte: ctx.limit }), ...sourceReadingTools(ctx),
+      ...world,
     ].filter((tool) => !names.has(tool.name) && Boolean(names.add(tool.name)));
   },
   async commit(ctx) { return convergeCanonical(ctx); },
   async gate(ctx, view, scope) {
-    const key = scope.items[0]!;
-    const open = (await currentItems(ctx, view)).some((item) => item.key === key);
-    return gateOf([{ id: "gaps.target-closed", passed: !open, detail: open ? `${key} still open` : `${key} closed` }]);
+    const open = new Set((await currentItems(ctx, view)).map(item => item.key));
+    const targets = targetKeys(scope.items);
+    const remaining = targets.filter(key => open.has(key));
+    return gateOf([{ id: "gaps.target-closed", passed: !remaining.length,
+      detail: remaining.length ? `still open: ${remaining.join(", ")}`.slice(0, 2_000) : `closed ${targets.length} targets` }]);
   },
 };

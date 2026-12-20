@@ -31,6 +31,22 @@ const within = (anchor: ByteRange, ranges?: readonly ByteRange[]) => !ranges?.le
 type Snapshot = PipelineView["bundle"]["compilerSnapshot"];
 const entityMentions = (snapshot: Snapshot) => snapshot.annotations.filter((item): item is EntityMention => item.annotationType === "entity-mention");
 
+/** A collective mention or a conjunction of two known people cannot supply a single actor. */
+export function checkCharacterNames(view: PipelineView, entity: Pick<Entity, "kind" | "canonicalName" | "aliases">) {
+  if (entity.kind !== "character") return;
+  const names = new Map(view.bundle.canonical.entities.filter(item => item.kind === "character")
+    .flatMap(item => [item.canonicalName, ...item.aliases].map(name => [name, item.id] as const)));
+  const mentions = entityMentions(view.bundle.compilerSnapshot);
+  for (const name of [entity.canonicalName, ...entity.aliases]) {
+    const exact = mentions.filter(mention => mention.surface.trim() === name);
+    const parts = name.split(/\s*(?:以及|与|和|、|及|跟|同|&|\band\b)\s*/iu);
+    if ((exact.length && exact.every(mention => mention.form === "collective"))
+      || (parts.length > 1 && parts.every(part => names.has(part)) && new Set(parts.map(part => names.get(part))).size > 1)) {
+      throw new Error(`"${name}" denotes a group. Keep the people separate. Use a non-character entity only for an independently evidenced collective.`);
+    }
+  }
+}
+
 function resolution(ctx: StageContext, scopeId: string, mention: EntityMention, input: { status: IdentityResolution["status"]; entityId?: string; aliasType?: IdentityResolution["aliasType"]; rationale: string; worker: string; candidates?: string[] }): IdentityResolution {
   const candidates = (input.candidates ?? (input.entityId ? [input.entityId] : [])).map((entityId) => ({ entityId, confidence: entityId === input.entityId ? 0.9 : 0.5, basisMentionIds: [mention.id], evidenceAssertionIds: [], rationale: input.rationale }));
   return identityResolutionSchema.parse({
@@ -140,6 +156,7 @@ export function identityTools(ctx: StageContext, scope: ScopePlan) {
         const text = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, { startByte: 0, endByte: ctx.limit }));
         const result = await applyEach(input.items, async (item) => {
           if (existing.has(item.id)) throw new Error(`Entity ${item.id} exists; decide surfaces for it instead.`);
+          checkCharacterNames(view, item);
           if (isGenericName(item.canonicalName)) throw new Error(`"${item.canonicalName}" is a pronoun or bare noun; use the person's name, or a qualifying phrase from the text as a derived label.`);
           const label = item.label ? text.span(item.label) : undefined;
           if (label && text.text(label) !== item.canonicalName) throw new Error(`A derived label's canonicalName must equal its copied text "${text.text(label)}".`);

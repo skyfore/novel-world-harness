@@ -1,9 +1,10 @@
 import { Type } from "typebox";
 import { z } from "zod";
 import crypto from "node:crypto";
-import { compilerProposalArtifactId, type CompilerProposalKind } from "../proposals.js";
-import { evidenceAssertionSchema, type EvidenceAssertion } from "../../world/model.js";
+import { compilerProposalSchemas, compilerProposalArtifactId, type CompilerProposalKind } from "../proposals.js";
+import { entitySchema, evidenceRefSchema, evidenceAssertionSchema, type EvidenceAssertion } from "../../world/model.js";
 import { convergeCanonical, submitCanonical } from "./canon.js";
+import { checkCharacterNames } from "./identity.js";
 import type { ScopePlan, StageContext } from "./runner.js";
 import { DISPOSITION_VERDICTS, type PipelineDisposition } from "./store.js";
 import { extentSelectorSchema, spanSelectorSchema, ScopeText, windowUnits } from "./text.js";
@@ -117,19 +118,37 @@ function checkSubject(view: Awaited<ReturnType<typeof loadPipelineView>>, measur
 export function artifactTools(ctx: StageContext, scope: ScopePlan, range = scope.range) {
   const text = async () => {
     const view = await loadPipelineView(ctx.root, ctx.sourceId);
-    return new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, range.endByte > range.startByte ? range : { startByte: 0, endByte: ctx.limit }));
+    return { view, scopeText: new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, range.endByte > range.startByte ? range : { startByte: 0, endByte: ctx.limit })) };
   };
   return [
     pipelineTool({
+      name: "describe_artifact", label: "Inspect artifact schema",
+      description: "Read the exact payload schema for one propose_artifacts kind before writing. Put top-level citations in items[].evidence and use $evidence for nested evidence arrays.",
+      parameters: Type.Object({ kind: Type.Union(PIPELINE_ARTIFACT_KINDS.map(kind => Type.Literal(kind))) }, { additionalProperties: false }),
+      input: z.object({ kind: z.enum(PIPELINE_ARTIFACT_KINDS) }).strict(),
+      async execute({ kind }) {
+        const schema = z.toJSONSchema(compilerProposalSchemas[kind], {
+          io: "input", reused: "ref", unrepresentable: "any",
+          override({ zodSchema, jsonSchema }) {
+            if (zodSchema !== evidenceRefSchema) return;
+            for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+            jsonSchema.description = "Host-supplied evidence reference. Cite the source in items[].evidence or replace the nested array with {$evidence: [citation]}.";
+          },
+        });
+        return { kind, schema };
+      },
+    }),
+    pipelineTool({
       name: "propose_artifacts", label: "Propose canonical artifacts",
-      description: `Propose canonical artifacts of kinds ${PIPELINE_ARTIFACT_KINDS.join(", ")}. Give the full payload as the ontology defines it, without evidence spans: put {"$evidence":[{unit,text}|{from,to}]} wherever the payload needs EvidenceRefs, or list citations in evidence for the top-level field. Exact support: citations also become evidence assertions on the whole artifact; give support [{path:"/clauses/0", citations, strength, interpretation}] to bind specific fields. The host validates and commits; failures come back per item.`,
+      description: `Propose canonical artifacts of kinds ${PIPELINE_ARTIFACT_KINDS.join(", ")}. Check describe_artifact for the full payload, without evidence spans: put {"$evidence":[{unit,text}|{from,to}]} wherever the payload needs EvidenceRefs, or list citations in evidence for the top-level field. Exact support: citations also become evidence assertions on the whole artifact; give support [{path:"/clauses/0", citations, strength, interpretation}] to bind specific fields. The host validates and commits; failures come back per item.`,
       parameters: Type.Object({ items: Type.Array(Type.Object({ kind: Type.String(), payload: Type.Record(Type.String(), Type.Unknown()), evidence: Type.Optional(Type.Array(Type.Union([T.span(), T.extent()]))),
         support: Type.Optional(Type.Array(Type.Object({ path: Type.String(), citations: Type.Array(Type.Union([T.span(), T.extent()])), relation: Type.Optional(Type.String()), strength: Type.Optional(Type.String()), interpretation: Type.Optional(Type.String()) }, { additionalProperties: false }))) }, { additionalProperties: false })) }, { additionalProperties: false }),
       input: artifactInput,
       async execute(input) {
-        const scopeText = await text();
+        const { view, scopeText } = await text();
         const result = await applyEach(input.items, async (item) => {
           const payload = bindEvidence(item.payload, scopeText, item.evidence);
+          if (item.kind === "entity") checkCharacterNames(view, entitySchema.parse(payload));
           return submitCanonical(ctx, scope.id, item.kind, payload, `pipeline-${item.kind}`, buildAssertions(ctx, scope.id, scopeText, item.kind, payload, item.evidence, item.support));
         });
         const issues = result.applied.length ? await convergeCanonical(ctx) : [];

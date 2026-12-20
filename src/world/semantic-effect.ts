@@ -20,6 +20,33 @@ export const semanticEffectSchema = z.discriminatedUnion("kind", [
 ]);
 export type SemanticEffect = z.infer<typeof semanticEffectSchema>;
 
+export function effectsByEvent(effects: Iterable<SemanticEffect>): Map<string, SemanticEffect[]> {
+  const index = new Map<string, SemanticEffect[]>();
+  for (const effect of effects) {
+    const group = index.get(effect.canonicalEventId);
+    if (group) group.push(effect);
+    else index.set(effect.canonicalEventId, [effect]);
+  }
+  return index;
+}
+
+/** Check both directions. An event may be edited after its effects were accepted. */
+export function effectOccurrenceIssues(event: CanonicalEvent, effects: Iterable<SemanticEffect>, editing: "event" | "effect"): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  for (const effect of effects) {
+    if (effect.canonicalEventId !== event.id) continue;
+    if (!event.participants.includes(effect.subjectEntityId)) issues.push({
+      code: "SEMANTIC_EFFECT_SUBJECT_OUTSIDE_EVENT", path: editing === "event" ? "participants" : "subjectEntityId",
+      message: `Effect ${effect.id} requires participant ${effect.subjectEntityId} in ${event.id}`,
+    });
+    if (contentHash(event.storyTime) !== contentHash(effect.validTime)) issues.push({
+      code: "SEMANTIC_EFFECT_TIME_MISMATCH", path: editing === "event" ? "storyTime" : "validTime",
+      message: `Event ${event.id} and effect ${effect.id} must share the same time. Retain ${JSON.stringify(editing === "event" ? effect.validTime : event.storyTime)}`,
+    });
+  }
+  return issues;
+}
+
 /** Meaning is source data. Only an independently validated execution can lower it. */
 export function validateSemanticEffect(effect: SemanticEffect, catalog: {
   processTemplates?: ReadonlyMap<string, ProcessTemplate>;
@@ -29,8 +56,7 @@ export function validateSemanticEffect(effect: SemanticEffect, catalog: {
   const fail = (code: string, message: string, path: string) => issues.push({ code, message, path });
   if (!event) fail("SEMANTIC_EFFECT_EVENT_MISSING", `Semantic effect ${effect.id} requires occurrence ${effect.canonicalEventId}`, "canonicalEventId");
   if (!catalog.entities.has(effect.subjectEntityId)) fail("SEMANTIC_EFFECT_SUBJECT_MISSING", `Unknown effect subject ${effect.subjectEntityId}`, "subjectEntityId");
-  if (event && !event.participants.includes(effect.subjectEntityId)) fail("SEMANTIC_EFFECT_SUBJECT_OUTSIDE_EVENT", "Effect subject must participate in its occurrence", "subjectEntityId");
-  if (event && contentHash(event.storyTime) !== contentHash(effect.validTime)) fail("SEMANTIC_EFFECT_TIME_MISMATCH", "Effect onset must retain its occurrence time, including unknown time", "validTime");
+  if (event) issues.push(...effectOccurrenceIssues(event, [effect], "effect"));
   if (effect.kind === "temporary-incapacity" && catalog.entities.get(effect.subjectEntityId)?.kind !== "character") fail("SEMANTIC_EFFECT_SUBJECT_KIND", "Incapacity requires a character subject", "subjectEntityId");
   if (effect.kind === "temporary-incapacity" && effect.lowering.status === "mapped") {
     const template = catalog.processTemplates?.get(effect.lowering.processTemplateId);

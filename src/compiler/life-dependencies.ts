@@ -3,14 +3,14 @@ import type { LifeReview } from "./pipeline/store.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
 
 type Finding = LifeReview["findings"][number];
-type Link = { kind: Finding["kind"]; id: string; startByte: number; endByte: number };
+type Link = { kind: Finding["kind"]; id: string; startByte: number; endByte: number; requireDirectCitation: boolean };
 
 /** Cross-check the blind reading against typed effects at the same passage, never by character name. */
 export function reconcileLife(reviews: readonly LifeReview[], canonical: PreparedNovelBundle["canonical"]) {
   const links: Link[] = [];
-  function link(kind: Link["kind"], id: string, refs: readonly EvidenceRef[]) {
+  function link(kind: Link["kind"], id: string, refs: readonly EvidenceRef[], requireDirectCitation = false) {
     for (const { span } of refs) if (span.startByte !== undefined && span.endByte !== undefined) {
-      links.push({ kind, id, startByte: span.startByte, endByte: span.endByte });
+      links.push({ kind, id, startByte: span.startByte, endByte: span.endByte, requireDirectCitation });
     }
   }
   function effects(id: string, operations: PreparedNovelBundle["canonical"]["initialWorld"]["delta"]["operations"], evidence: EvidenceRef[]) {
@@ -27,7 +27,9 @@ export function reconcileLife(reviews: readonly LifeReview[], canonical: Prepare
   }
   for (const item of canonical.acquisitions ?? []) link("report", item.id, item.evidence);
   for (const item of canonical.entities) link("identity", item.id, item.evidence);
-  for (const item of canonical.goals) link("expectation", item.id, item.evidence);
+  // A goal may cite a whole passage as motivation. Only a citation specific to the
+  // finding can support that expectation. A typed activity.expects is already specific.
+  for (const item of canonical.goals) link("expectation", item.id, item.evidence, true);
   for (const item of canonical.normTemplates) if (item.status === "supported") link("duty", item.id, item.evidence);
   for (const item of canonical.actionSchemas) link("practice", item.id, item.evidence);
   for (const item of canonical.processTemplates) {
@@ -54,7 +56,8 @@ export function reconcileLife(reviews: readonly LifeReview[], canonical: Prepare
     active = active.filter(item => item.endByte > startByte!);
     while (cursor < links.length && links[cursor]!.startByte < endByte!) active.push(links[cursor++]!);
     const matches = [...new Set(active.filter(item => item.kind === finding.kind
-      && item.startByte < endByte! && item.endByte > startByte!).map(item => item.id))];
+      && item.startByte < endByte! && item.endByte > startByte!
+      && (!item.requireDirectCitation || (item.startByte >= startByte! && item.endByte <= endByte!))).map(item => item.id))];
     // Reported and inferred consequences stay open to later evidence even when a nearby event is certain.
     const status = finding.basis !== "stated" ? "unresolved" : matches.length ? "linked" : "missing";
     return { scopeId, finding, status, matches };

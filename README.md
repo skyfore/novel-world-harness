@@ -27,6 +27,8 @@
 
 ## 设计依据与历史记录
 
+[《潮汐同盟》编译复盘与优化](./iteration/architecture-review/tide-compiler-optimization.zh-CN.md)追踪一次 Pi 实机编译中的重复请求和事件时间冲突，记录第二章因果复测结果以及入口评估仍未通过的原因。
+
 [第二轮架构评审 · 千章之后，哪些事情能由世界自己决定？](./iteration/architecture-review/long-form-followup-review.zh-CN.md)逐项复核 `5c667f2`，另查真实文本的章节重叠、同一过去的重试、长期授权和跨代机缘。原评审保存在 `f25dc9c`。两轮评审都按受评版本理解，现行裁决见上方专题。
 
 [首轮架构评审 · 三百万字以后，世界还能自己往前走吗？](./iteration/architecture-review/long-form-design-review.zh-CN.md)记录了最初八项不足。受评方案保留在提交 `d1fe385`。

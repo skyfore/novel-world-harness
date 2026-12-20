@@ -7,6 +7,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxText, fauxThinking } from "@earendil-works/pi-ai";
 import { bindNwhSessionMode, buildNwhContextContract, buildSystemPrompt, formatNwhResumeCommand, formatRetryNotice, PiAgentSession, resolveNwhFullscreenExitOutput, resolveNwhTuiMode, resolveSavedWorldStartupRestore, runPromptWithTimeout, withPiVersionCheckSuppressed } from "../src/agent/pi-session.js";
 import { LocalFileWorkspace } from "../src/workspace/local-files.js";
+import { latestSolId, usesSolDefault } from "../src/agent/sol-model.js";
 import { writeLastOpenedSession } from "../src/agent/last-opened-session.js";
 import { workspaceSessionDir, workspaceStateDir } from "../src/agent/runtime-paths.js";
 import { WorkspaceStore } from "../src/storage/workspace-store.js";
@@ -18,6 +19,50 @@ afterEach(async () => {
 });
 
 describe("PiAgentSession", () => {
+  it("selects the newest versioned Sol only within the saved Pi provider", () => {
+    const provider = "openai-codex";
+    expect(usesSolDefault(provider, "gpt-6-sol")).toBe(true);
+    expect(usesSolDefault(provider, "gpt-6")).toBe(false);
+    expect(usesSolDefault("other", "gpt-6-sol")).toBe(false);
+    expect(latestSolId([
+      ...["gpt-6.9-sol", "gpt-6.10-sol", "gpt-7-sol-preview", "gpt-7", "gpt-6-sol"].map(id => ({ provider, id })),
+      { provider: "other", id: "gpt-9-sol" },
+    ])).toBe("gpt-6.10-sol");
+    expect(() => latestSolId([{ provider: "other", id: "gpt-9-sol" }])).toThrow(/No versioned Sol/u);
+  });
+
+  it("follows Sol in a local authenticated catalog and keeps an explicit model pinned", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-pi-sol-"));
+    temporaryDirectories.push(root);
+    const piAgentDir = path.join(root, "pi-agent");
+    await fs.mkdir(piAgentDir);
+    const provider = "openai-codex";
+    const first = "gpt-999.9-sol", latest = "gpt-999.10-sol";
+    await fs.writeFile(path.join(piAgentDir, "auth.json"), JSON.stringify({ [provider]: { type: "oauth", access: "fixture", refresh: "fixture", expires: Date.now() + 3_600_000, accountId: "fixture" } }));
+    await fs.writeFile(path.join(piAgentDir, "models.json"), JSON.stringify({ providers: {
+      [provider]: { api: "openai-completions", baseUrl: "https://invalid.test/v1", models: [first, latest].map(id => ({
+        id, name: id, reasoning: false, input: ["text"], contextWindow: 20_000, maxTokens: 4096,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      })) },
+    } }));
+    await fs.writeFile(path.join(piAgentDir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: first }));
+    const options = { workspace: await LocalFileWorkspace.create(root), runtimeDir: path.join(root, "runtime"), piAgentDir, saveSession: false };
+    const implicit = await PiAgentSession.create(options);
+    try { expect(implicit.model).toBe(`${provider}/${latest}`); } finally { await implicit.dispose(); }
+    const pinned = await PiAgentSession.create({ ...options, model: `${provider}/${first}` });
+    try { expect(pinned.model).toBe(`${provider}/${first}`); } finally { await pinned.dispose(); }
+    vi.stubEnv("PI_CODING_AGENT_DIR", piAgentDir);
+    try {
+      const { compileNovelCommand } = await import("../src/commands/compile-novel.js");
+      const novelPath = path.join(root, "novel.txt");
+      await fs.writeFile(novelPath, "第一章 见面\n\n两人在楼下见面。\n");
+      const run = await compileNovelCommand({ root, novelPath, phase: "source", onProgress: () => undefined });
+      expect(run?.selections?.model).toBe(`${provider}/${latest}`);
+      const resumed = await compileNovelCommand({ root, sourceId: run!.sourceId, phase: "source", onProgress: () => undefined });
+      expect(resumed?.selections?.model).toBe(run?.selections?.model);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("loads only explicitly configured trusted workspace instructions", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-pi-instruction-trust-"));
     temporaryDirectories.push(root);

@@ -135,7 +135,8 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
     return;
   }
   let receipt = receiptBase(scope, definition.stage, previous?.status === "completed" ? { ...previous, attempts: 0 } : previous);
-  while (!gate.passed && receipt.attempts < maxAttempts) {
+  let exhausted = false;
+  while (!gate.passed && !exhausted && receipt.attempts < maxAttempts) {
     ctx.signal?.throwIfAborted();
     const attempt = receipt.attempts + 1;
     const started = { ...receipt, status: "running" as const };
@@ -152,7 +153,10 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
       receipt.usage = addUsage(receipt.usage, result.usage);
       summary.usage = addUsage(summary.usage, result.usage);
       if (result.traceRunId) receipt.traceRunIds = [...receipt.traceRunIds, result.traceRunId];
-      delete receipt.error;
+      if (result.budgetError) {
+        receipt.error = result.budgetError.slice(0, 4_000);
+        exhausted = true;
+      } else delete receipt.error;
     } catch (error) {
       if (ctx.signal?.aborted) throw error;
       receipt.error = error instanceof Error ? error.message.slice(0, 4_000) : String(error);

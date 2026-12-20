@@ -38,5 +38,14 @@ it("finds the uncatalogued handover separately from a reported deadline and pres
     event.observedOutcome.operations = [{ op: "set", entityId: "silver-key", field: "artifact.owner", value: "char-mo-yan" }];
     const checked = reconcileLife(reviews, { ...bundle.canonical, events: [event] });
     expect(checked.map(entry => entry.status)).toEqual(["unresolved", "linked"]);
+    const expectation = { ...reviews[0]!.findings.find(finding => finding.kind === "expectation")!, basis: "stated" as const };
+    const evidence = expectation.evidence;
+    const goals = [
+      { ...bundle.canonical.goals[0]!, id: "broad", evidence: [{ ...evidence, span: { ...evidence.span, endByte: handover.evidence.span.endByte } }] },
+      { ...bundle.canonical.goals[0]!, id: "specific", evidence: [evidence] },
+    ];
+    const directReview = { ...reviews[0]!, findings: [expectation] };
+    expect(reconcileLife([directReview], { ...bundle.canonical, goals: goals.slice(0, 1) })[0]).toMatchObject({ status: "missing", matches: [] });
+    expect(reconcileLife([directReview], { ...bundle.canonical, goals })[0]).toMatchObject({ status: "linked", matches: ["specific"] });
   } finally { await cleanup(); }
 }, 60_000);

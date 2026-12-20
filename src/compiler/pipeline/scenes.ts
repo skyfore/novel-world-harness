@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
-import { Type } from "typebox";
+import { Type, type TSchema } from "typebox";
 import { z } from "zod";
 import { idSchema, knowledgeOperationSchema, participantPresenceModeSchema, predicateSchema, stateOperationSchema, storyTimeSchema, eventParticipationRoleSchema,
   type CanonicalEvent, type EventParticipation, type EvidenceRef } from "../../world/model.js";
 import { SCENE_OCCURRENCE_ONTOLOGY_VERSION, type SceneOccurrence } from "../../world/scene-occurrence.js";
+import { effectOccurrenceIssues, effectsByEvent } from "../../world/semantic-effect.js";
+import { DEFAULT_STATE_FIELDS } from "../../world/state.js";
 import type { EventMention } from "../annotations.js";
 import { EVENT_RESOLUTION_ONTOLOGY_VERSION, EventResolutionStore, eventResolutionSchema, type EventResolution } from "../event-resolution.js";
 import type { ByteRange } from "../world-completeness.js";
@@ -30,6 +32,22 @@ const SCENE_KINDS = new Set(["scene", "flashback", "recollection", "dream", "hyp
 type Snapshot = PipelineView["bundle"]["compilerSnapshot"];
 const eventMentions = (snapshot: Snapshot) => snapshot.annotations.filter((item): item is EventMention => item.annotationType === "event-mention");
 const segmentOf = (view: PipelineView, id: string) => view.bundle.compilerSnapshot.annotations.find((item) => item.id === id && item.annotationType === "discourse-segment");
+
+/** Ignore dangling traces left by rejected proposals. A live occurrence owns its mention across retries. */
+export function boundEvents(view: PipelineView): Map<string, string> {
+  const live = new Set(view.bundle.canonical.events.map(event => event.id));
+  const bindings = new Map<string, string>();
+  for (const resolution of view.bundle.compilerSnapshot.eventResolutions) {
+    const id = resolution.canonicalEventId;
+    if (id && live.has(id)) for (const mention of resolution.eventMentionIds) bindings.set(mention, id);
+  }
+  return bindings;
+}
+
+function checkBinding(bindings: ReadonlyMap<string, string>, mention: string, eventId?: string) {
+  const current = bindings.get(mention);
+  if (current && current !== eventId) throw new Error(`Mention ${mention} already belongs to ${current}. Reuse that event ID, or annotate a distinct trigger for a different occurrence.`);
+}
 
 export const sceneIdFor = (segmentId: string) => `scene-${segmentId}`;
 
@@ -68,7 +86,9 @@ function eventResolution(ctx: StageContext, scopeId: string, mentionIds: string[
  * `pending` are events proposed in this call and not yet committed.
  */
 async function submitLinkedScene(ctx: StageContext, scope: ScopePlan, view: PipelineView, scene: SceneOccurrence, pending: readonly CanonicalEvent[] = []): Promise<void> {
-  const committed = view.bundle.canonical.events.filter((event) => eventsInScope(view, scope.range).includes(event.id) && !pending.some((item) => item.id === event.id));
+  const ids = new Set(eventsInScope(view, scope.range));
+  for (const event of pending) ids.delete(event.id);
+  const committed = view.bundle.canonical.events.filter(event => ids.has(event.id));
   const all = [...committed, ...pending].map((event) => ({ event, start: Math.min(...event.evidence.map((item) => item.span.startByte ?? Number.MAX_SAFE_INTEGER)) }))
     .sort((a, b) => a.start - b.start).map(({ event }) => event);
   const present = new Set(scene.presentActorIds);
@@ -93,7 +113,7 @@ const beatInput = z.object({
     id: idSchema, title: z.string().trim().min(1).max(200), readerSummary: z.string().trim().min(1).max(1_500).optional(),
     mentions: z.array(z.string().min(1)).min(1).max(32),
     participants: z.array(z.object({ entity: idSchema, role: eventParticipationRoleSchema, presence: participantPresenceModeSchema.optional() }).strict()).min(1).max(32),
-    effects: z.array(stateOperationSchema).max(32).default([]),
+    effects: z.array(stateOperationSchema).max(16).default([]),
     knowledge: z.array(knowledgeOperationSchema).max(32).default([]),
     noChange: z.string().trim().min(1).max(500).optional().describe("Reviewed reason this beat changes no state"),
     storyTime: storyTimeSchema,
@@ -104,6 +124,18 @@ const beatInput = z.object({
 const eventResolveInput = z.object({
   items: z.array(z.object({ mention: z.string().min(1), status: z.enum(["resolved", "non-referential"]), event: idSchema.optional(), relation: z.enum(["coreference", "subevent"]).optional(), rationale: z.string().trim().min(1).max(1_000) }).strict()).min(1).max(100),
 }).strict();
+
+// Show the actual operation shapes to Pi. Recursive predicates still use the host parser.
+function toolField(schema: z.ZodType) {
+  const { $schema: _dialect, ...json } = z.toJSONSchema(schema, { io: "input" });
+  return Type.Unsafe(json as TSchema);
+}
+const beatFields = {
+  role: toolField(eventParticipationRoleSchema), presence: Type.Optional(toolField(participantPresenceModeSchema)),
+  effects: Type.Optional(Type.Array(toolField(stateOperationSchema), { maxItems: 16,
+    description: DEFAULT_STATE_FIELDS.map(field => `${field.key} (${field.valueType})`).join(", ") })),
+  knowledge: Type.Optional(Type.Array(toolField(knowledgeOperationSchema))), storyTime: toolField(storyTimeSchema),
+};
 
 export function sceneTools(ctx: StageContext, scope: ScopePlan) {
   const segmentId = scope.items[0]!;
@@ -136,8 +168,8 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
       name: "propose_beats", label: "Propose beats",
       description: "Canonical events for this segment, one per beat: its event-mention ids, typed participants (agent first), state effects and knowledge operations, or noChange with the reviewed reason; story time (exact/range/relative to another event/ordinal/unknown); preconditions and causal parents when the text states them. Evidence is the mentions' extents.",
       parameters: Type.Object({ items: Type.Array(Type.Object({ id: Type.String(), title: Type.String(), readerSummary: Type.Optional(Type.String()), mentions: Type.Array(Type.String()),
-        participants: Type.Array(Type.Object({ entity: Type.String(), role: Type.String(), presence: Type.Optional(Type.String()) }, { additionalProperties: false })),
-        effects: Type.Optional(Type.Array(Type.Unknown())), knowledge: Type.Optional(Type.Array(Type.Unknown())), noChange: Type.Optional(Type.String()), storyTime: Type.Unknown(),
+        participants: Type.Array(Type.Object({ entity: Type.String(), role: beatFields.role, presence: beatFields.presence }, { additionalProperties: false })),
+        effects: beatFields.effects, knowledge: beatFields.knowledge, noChange: Type.Optional(Type.String()), storyTime: beatFields.storyTime,
         preconditions: Type.Optional(Type.Array(Type.Unknown())), causalParents: Type.Optional(Type.Array(Type.String())) }, { additionalProperties: false })) }, { additionalProperties: false }),
       input: beatInput,
       async execute(input) {
@@ -146,12 +178,30 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
         const entities = new Map(view.bundle.canonical.entities.map((entity) => [entity.id, entity]));
         const scene = view.bundle.canonical.sceneOccurrences.find((item) => item.id === sceneIdFor(segmentId));
         const proposed: CanonicalEvent[] = [];
+        const bindings = boundEvents(view);
+        const effects = effectsByEvent(view.bundle.canonical.semanticEffects ?? []);
+        const resolvedEntity = new Map(view.bundle.compilerSnapshot.entityResolutions.filter((res) => ["resolved", "new-entity"].includes(res.status) && res.entityId).map((res) => [res.mentionId, res.entityId!]));
         const result = await applyEach(input.items, async (item) => {
+          if (proposed.some(event => event.id === item.id)) throw new Error(`Beat ${item.id} already proposed in this batch.`);
+          for (const id of item.mentions) checkBinding(bindings, id, item.id);
           const cited = item.mentions.map((id) => { const mention = mentions.get(id); if (!mention) throw new Error(`Unknown event mention ${id}.`); return mention; });
           for (const participant of item.participants) if (!entities.has(participant.entity)) throw new Error(`Unknown entity ${participant.entity}.`);
           if (!item.effects.length && !item.knowledge.length && !item.noChange) throw new Error(`Beat ${item.id} needs effects, knowledge or a reviewed noChange reason.`);
-          // The event trace needs a resolved mention of every participant: link resolved mentions inside the extent.
-          const resolvedEntity = new Map(view.bundle.compilerSnapshot.entityResolutions.filter((res) => ["resolved", "new-entity"].includes(res.status) && res.entityId).map((res) => [res.mentionId, res.entityId!]));
+          const evidence = evidenceOf(text, cited.flatMap((mention) => mention.extentAnchors));
+          const characters = [...new Set(item.participants.filter((participant) => entities.get(participant.entity)?.kind === "character").map((participant) => participant.entity))];
+          const event: CanonicalEvent = {
+            id: item.id, title: item.title, ...(item.readerSummary ? { readerSummary: item.readerSummary } : {}),
+            participants: [...new Set(item.participants.map((participant) => participant.entity))],
+            participantPresence: characters.map((entityId) => ({ entityId, mode: item.participants.find((participant) => participant.entity === entityId)?.presence ?? "physical" })),
+            storyTime: item.storyTime, preconditions: item.preconditions, observedOutcome: { version: 1, operations: item.effects },
+            ...(item.knowledge.length ? { observedKnowledge: { version: 1, operations: item.knowledge } } : {}),
+            ...(scene ? { sceneOccurrenceIds: [scene.id] } : {}), evidence, causalParents: item.causalParents, confidence: 0.85,
+          };
+          const conflicts = effectOccurrenceIssues(event, effects.get(event.id) ?? [], "event");
+          if (conflicts.length) throw new Error(conflicts.map(issue => `${issue.code} ${issue.message}`).join(" "));
+          const trace = eventResolution(ctx, scope.id, item.mentions, { status: "new-event", eventId: item.id, rationale: `Beat ${item.id}: ${item.title}` });
+          // Validate all participant links and stage the payload before changing any source traces.
+          const updates: EventMention[] = [];
           const inExtent = (anchor: ByteRange, mention: EventMention) => mention.extentAnchors.some((extent) => anchor.startByte >= extent.startByte && anchor.endByte <= extent.endByte);
           const writer = new AnnotationWriter(ctx, scope.id, text);
           for (const mention of cited) {
@@ -163,22 +213,13 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
               if (!found) throw new Error(`Participant ${participant.entity} has no resolved mention inside ${mention.id}'s extent; annotate and resolve one, or drop the participant.`);
               add.push(found.id); linked.add(participant.entity);
             }
-            if (add.length) await writer.commit({ ...mention, participantMentionIds: [...mention.participantMentionIds, ...add] });
+            if (add.length) updates.push({ ...mention, participantMentionIds: [...mention.participantMentionIds, ...add] });
           }
-          const evidence = evidenceOf(text, cited.flatMap((mention) => mention.extentAnchors));
-          const characters = [...new Set(item.participants.filter((participant) => entities.get(participant.entity)?.kind === "character").map((participant) => participant.entity))];
-          const event: CanonicalEvent = {
-            id: item.id, title: item.title, ...(item.readerSummary ? { readerSummary: item.readerSummary } : {}),
-            participants: [...new Set(item.participants.map((participant) => participant.entity))],
-            participantPresence: characters.map((entityId) => ({ entityId, mode: item.participants.find((participant) => participant.entity === entityId)?.presence ?? "physical" })),
-            storyTime: item.storyTime, preconditions: item.preconditions, observedOutcome: { version: 1, operations: item.effects },
-            ...(item.knowledge.length ? { observedKnowledge: { version: 1, operations: item.knowledge } } : {}),
-            ...(scene ? { sceneOccurrenceIds: [scene.id] } : {}), evidence, causalParents: item.causalParents, confidence: 0.85,
-          };
-          proposed.push(event);
-          // The trace (mention → event) is committed first; validation requires it.
-          await writeEventResolutions(ctx, scope.id, [eventResolution(ctx, scope.id, item.mentions, { status: "new-event", eventId: item.id, rationale: `Beat ${item.id}: ${item.title}` })]);
           await submitCanonical(ctx, scope.id, "canonical-event", event);
+          for (const update of updates) await writer.commit(update);
+          await writeEventResolutions(ctx, scope.id, [trace]);
+          for (const id of item.mentions) bindings.set(id, event.id);
+          proposed.push(event);
           for (const participant of item.participants) {
             const participation: EventParticipation = { id: `part-${item.id}-${participant.entity}-${participant.role}`, eventId: item.id, entityId: participant.entity, role: participant.role,
               ...(entities.get(participant.entity)?.kind === "character" ? { presence: participant.presence ?? "physical" } : {}), confidence: 0.85, evidence };
@@ -202,9 +243,12 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
         const mentions = new Set(eventMentions(view.bundle.compilerSnapshot).map((item) => item.id));
         const events = new Set(view.bundle.canonical.events.map((event) => event.id));
         const out: EventResolution[] = [];
+        const bindings = boundEvents(view);
         const result = await applyEach(input.items, async (item) => {
           if (!mentions.has(item.mention)) throw new Error(`Unknown event mention ${item.mention}.`);
           if (item.status === "resolved" && (!item.event || !events.has(item.event))) throw new Error(`Unknown event ${item.event ?? "(missing)"}.`);
+          checkBinding(bindings, item.mention, item.status === "resolved" ? item.event : undefined);
+          if (out.some(resolution => resolution.eventMentionIds.includes(item.mention))) throw new Error(`Duplicate resolution for ${item.mention}.`);
           out.push(eventResolution(ctx, scope.id, [item.mention], { status: item.status, ...(item.event ? { eventId: item.event } : {}), ...(item.relation ? { relation: item.relation } : {}), rationale: item.rationale }));
           return item.mention;
         });
@@ -235,6 +279,7 @@ export const scenesStage: StageDefinition = {
   prompt(ctx, view, scope, previous) {
     const text = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range));
     const mentions = eventMentions(view.bundle.compilerSnapshot).filter((item) => overlaps(item.triggerAnchor, scope.range));
+    const bindings = boundEvents(view);
     const resolved = new Map(view.bundle.compilerSnapshot.eventResolutions.flatMap((item) => item.eventMentionIds.map((id) => [id, item.status] as const)));
     const speakers = view.bundle.compilerSnapshot.annotations.filter((item) => item.annotationType === "quotation" && overlaps(item.anchor, scope.range));
     const times = view.inventory.times.filter((item) => overlaps(item, scope.range));
@@ -247,7 +292,7 @@ export const scenesStage: StageDefinition = {
       "4. Create missing participants with propose_entities / resolve_mentions. Then call finish_scope.",
       previous ? `Previous attempt failed: ${previous.checks.filter((check) => !check.passed).map((check) => `${check.id}: ${check.detail}`).join("; ")}` : "",
       "Entities:", ...view.bundle.canonical.entities.map((entity) => `${entity.id} (${entity.kind}) ${entity.canonicalName}`),
-      "Event mentions:", ...mentions.map((item) => `${item.id} [${text.unitAt(item.triggerAnchor.startByte)?.label ?? "?"}] "${item.trigger}" ${item.salience} ${item.eventTypeCandidates.join("/")} ${resolved.get(item.id) ?? "unresolved"}`),
+      "Event mentions:", ...mentions.map((item) => `${item.id} [${text.unitAt(item.triggerAnchor.startByte)?.label ?? "?"}] "${item.trigger}" ${item.salience} ${item.eventTypeCandidates.join("/")} ${bindings.get(item.id) ?? resolved.get(item.id) ?? "unresolved"}`),
       `Quotations in scope: ${speakers.length}. Time expressions: ${times.map((item) => item.surface).join(", ") || "none"}.`,
       "--- scene text ---", text.render(),
     ].filter(Boolean).join("\n");

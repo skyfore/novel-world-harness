@@ -1,4 +1,5 @@
 import { createNwhRequestPolicy } from "./pi-request-policy.js";
+import { latestSolId, usesSolDefault } from "./sol-model.js";
 import { currentPlayModelBudget } from "../runtime/play-model-budget.js";
 import { installModelRequestBudget, type ModelRequestBudget } from "./model-request-budget.js";
 import { installLosslessJsonContext } from "./lossless-json-context.js";
@@ -797,8 +798,9 @@ export class PiAgentSession {
       };
       const savedProvider = settingsManager.getDefaultProvider();
       const savedModelId = settingsManager.getDefaultModel();
-      const savedModel = !this.options.profile && savedProvider && savedModelId
-        ? this.runtime.getModel(savedProvider, savedModelId)
+      const savedModel = !this.options.profile && !this.options.model && savedProvider && savedModelId
+        ? this.runtime.getModel(savedProvider, usesSolDefault(savedProvider, savedModelId)
+          ? latestSolId(await this.runtime.getAvailable(savedProvider)) : savedModelId)
         : undefined;
       const overrideModel = this.options.model
         ? resolveModelOverride(this.runtime, this.options.model, this.profile?.provider ?? savedProvider)

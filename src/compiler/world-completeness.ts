@@ -306,7 +306,7 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
   const resolvedMentions = new Set<string>();
   for (const item of snapshot.entityResolutions) {
     if (supersededEntity.has(item.id)) continue;
-    if (["resolved", "new-entity", "non-referential", "misidentified"].includes(item.status)) resolvedMentions.add(item.mentionId);
+    if (["resolved", "new-entity", "non-referential", "misidentified", "joint", "distributive", "collective"].includes(item.status)) resolvedMentions.add(item.mentionId);
     if (item.entityId && ["resolved", "new-entity"].includes(item.status)) mentionEntity.set(item.mentionId, item.entityId);
   }
   const supersededEvent = new Set(snapshot.eventResolutions.flatMap((item) => item.supersedesResolutionIds ?? []));
@@ -431,11 +431,17 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
     note: String(reviewed) + " reviewed unchanged occurrences are excluded from the numerator." }));
   measures.push(measure({ id: "events.effects-reviewed", layer: "events", label: "events with a recorded effect or a reviewed reason for no change", denominator: "internal",
     numerator: events.length - unreviewed.length, total: events.length, target: targets.effectfulEvents }));
-  // Reviewed exceptions ("agentless", "narration only") close a gap-loop item but never count as the fact the measure counts; the target's slack absorbs them.
-  const untypedAgentEvents = events.filter((event) => !agents.has(event.id) && !disposed("events.typed-agent", `event:${event.id}`));
-  measures.push(measure({ id: "events.typed-agent", layer: "events", label: "events with a typed agent participation", denominator: "internal",
-    numerator: events.filter((event) => agents.has(event.id)).length, total: events.length, target: targets.typedAgent,
-    ...(events.length - events.filter((event) => agents.has(event.id)).length - untypedAgentEvents.length ? { note: `${events.length - events.filter((event) => agents.has(event.id)).length - untypedAgentEvents.length} reviewed as agentless.` } : {}) }));
+  // Only a reviewed absence of an agent changes applicability. Keep the raw count visible.
+  const untypedAgentEvents = events.filter(event => {
+    if (agents.has(event.id)) return false;
+    const review = disposed("events.typed-agent", `event:${event.id}`);
+    return review?.verdict !== "not-stated" || !review.rationale.trim();
+  });
+  const agentCount = events.filter(event => agents.has(event.id)).length;
+  const agentless = events.length - agentCount - untypedAgentEvents.length;
+  measures.push(measure({ id: "events.typed-agent", layer: "events", label: "agent-bearing events with a typed agent participation", denominator: "internal",
+    numerator: agentCount, total: events.length - agentless, target: targets.typedAgent,
+    ...(agentless ? { note: `${agentCount}/${events.length} with agents, ${agentless} reviewed as agentless.` } : {}) }));
   const speechOutsideBeats = speech.filter((span) => !eventUnion.overlaps(span.startByte, span.endByte) && !disposed("events.speech-in-beats", `speech:${span.startByte}`));
   measures.push(measure({ id: "events.speech-in-beats", layer: "events", label: "direct-speech spans inside a canonical event's mention extent", denominator: "source",
     numerator: speech.filter((span) => eventUnion.overlaps(span.startByte, span.endByte)).length, total: speech.length, target: targets.speechInBeats,

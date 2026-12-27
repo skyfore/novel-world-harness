@@ -1,3 +1,4 @@
+import type { ResourceContestInput } from "./resource-contest.js";
 import { scheduledPossibilities } from "./activities.js";
 import { eventAgents, takesPlayerChoice } from "./actor-control.js";
 import { withPlayModelBudget } from "../runtime/play-model-budget.js";
@@ -263,6 +264,11 @@ export class WorldRuntime {
     private readonly actorProposalSource?: ActorProposalSource,
   ) {
     this.frontierStore = new FrontierStore(engine.workspaceRoot);
+  }
+
+  /** The host supplies priorities only when it has a concrete ordering. */
+  resolveResourceContest(input: ResourceContestInput) {
+    return this.engine.resolveResourceContest(input);
   }
 
   async forkBranch(parentBranchId: BranchId, forkCommitId: CommitId, newBranchId: BranchId, name: string): Promise<void> {

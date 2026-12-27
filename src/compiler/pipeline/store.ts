@@ -98,12 +98,13 @@ export type UnitAccount = z.infer<typeof unitAccountSchema>;
 const accountingDocumentSchema = z.object({ version: z.literal(PIPELINE_STORE_VERSION), records: z.array(unitAccountSchema) }).strict();
 
 export const dependencyKind = z.enum(["transfer", "duty", "livelihood", "journey", "report", "identity", "expectation", "opportunity", "practice"]);
+export const dependencyAspect = z.enum(["stock", "requirement", "capacity", "commitment", "negated", "intention", "trigger", "attempt"]);
 export const lifeReviewSchema = z.object({
   scopeId: idSchema, sourceId: idSchema, sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
   startByte: z.number().int().nonnegative(), endByte: z.number().int().positive(),
   review: z.string().min(1).max(1_000),
   findings: z.array(z.object({
-    kind: dependencyKind, summary: z.string().min(1).max(500), evidence: evidenceRefSchema,
+    kind: dependencyKind, aspect: dependencyAspect.optional(), summary: z.string().min(1).max(500), evidence: evidenceRefSchema,
     basis: z.enum(["stated", "reported", "inferred", "uncertain"]),
     revisit: z.string().min(1).max(500),
   }).strict()).max(128),

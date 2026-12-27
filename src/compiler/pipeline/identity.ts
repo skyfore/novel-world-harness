@@ -125,7 +125,7 @@ const decisionInput = z.object({
     rationale: z.string().trim().min(1).max(1_000) }).strict()).min(1).max(LEXICON_SCOPE * 2),
 }).strict();
 const resolveInput = z.object({
-  items: z.array(z.object({ mention: z.string().min(1), status: z.enum(["resolved", "non-referential", "ambiguous", "unresolved"]), entity: idSchema.optional(), candidates: z.array(idSchema).max(8).optional(),
+  items: z.array(z.object({ mention: z.string().min(1), status: z.enum(["resolved", "non-referential", "ambiguous", "unresolved", "joint", "distributive", "collective"]), entity: idSchema.optional(), candidates: z.array(idSchema).max(8).optional(),
     aliasType: z.enum(["name", "title", "office", "kinship", "nickname", "other"]).optional(), rationale: z.string().trim().min(1).max(1_000) }).strict()).min(1).max(200),
 }).strict();
 
@@ -207,22 +207,31 @@ export function identityTools(ctx: StageContext, scope: ScopePlan) {
     }),
     pipelineTool({
       name: "resolve_mentions", label: "Resolve mentions",
-      description: "Resolve individual entity mentions (pronouns, titles, nominal references, same-name collisions, exceptions): status resolved (entity id), non-referential (not a reference), ambiguous (two or more candidate ids), or unresolved. Always give a rationale.",
+      description: "Resolve individual entity mentions (pronouns, titles, nominal references, same-name collisions, exceptions): status resolved (entity id), non-referential (not a reference), ambiguous (alternatives), joint or distributive (all named member ids in candidates), collective (unnamed group on a collective mention only), or unresolved. Always give a rationale.",
       parameters: Type.Object({ items: Type.Array(Type.Object({ mention: Type.String(), status: Type.String(), entity: Type.Optional(Type.String()), candidates: Type.Optional(Type.Array(Type.String())),
         aliasType: Type.Optional(Type.String()), rationale: T.rationale() }, { additionalProperties: false })) }, { additionalProperties: false }),
       input: resolveInput,
       async execute(input) {
         const view = await loadPipelineView(ctx.root, ctx.sourceId);
         const mentions = new Map(entityMentions(view.bundle.compilerSnapshot).map((item) => [item.id, item]));
-        const entities = new Set(view.bundle.canonical.entities.map((entity) => entity.id));
+        const entities = new Map(view.bundle.canonical.entities.map(entity => [entity.id, entity]));
         const out: IdentityResolution[] = [];
         const result = await applyEach(input.items, async (item) => {
           const mention = mentions.get(item.mention);
           if (!mention) throw new Error(`Unknown mention ${item.mention}.`);
           for (const id of [item.entity, ...(item.candidates ?? [])]) if (id && !entities.has(id)) throw new Error(`Unknown entity ${id}.`);
           if (item.status === "resolved" && !item.entity) throw new Error("A resolved mention names its entity.");
+          if (item.status === "collective" && mention.form !== "collective") throw new Error("Only a collective mention can denote an unenumerated group.");
+          if (["joint", "distributive", "collective"].includes(item.status)) {
+            if (!["collective", "pronoun", "nominal"].includes(mention.form)) throw new Error("A plural reading needs a plural expression, not a name or title.");
+            if (item.entity || item.aliasType || (item.status === "collective" && item.candidates?.length)) throw new Error("A plural reading cannot select or alias a single entity.");
+            for (const id of item.candidates ?? []) {
+              const member = entities.get(id);
+              if (!member || !member.evidence.some(ref => ref.span.sourceId === ctx.sourceId) || !mention.kindCandidates.includes(member.kind)) throw new Error("Incompatible member of a plural reference: " + id);
+            }
+          }
           out.push(resolution(ctx, scope.id, mention, { status: item.status, ...(item.status === "resolved" ? { entityId: item.entity! } : {}), ...(item.aliasType ? { aliasType: item.aliasType } : {}),
-            rationale: item.rationale, worker: "pipeline-identity", ...(item.status === "ambiguous" ? { candidates: item.candidates ?? [] } : {}) }));
+            rationale: item.rationale, worker: "pipeline-identity", ...(["ambiguous", "joint", "distributive"].includes(item.status) ? { candidates: item.candidates ?? [] } : {}) }));
           return item.mention;
         });
         await writeResolutions(ctx, scope.id, out);
@@ -269,7 +278,7 @@ export const identityStage: StageDefinition = {
       ].filter(Boolean).join("\n");
     }
     const units = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range));
-    const resolved = new Set(view.bundle.compilerSnapshot.entityResolutions.filter((item) => ["resolved", "new-entity", "non-referential", "misidentified"].includes(item.status)).map((item) => item.mentionId));
+    const resolved = new Set(view.bundle.compilerSnapshot.entityResolutions.filter((item) => ["resolved", "new-entity", "non-referential", "misidentified", "joint", "distributive", "collective"].includes(item.status)).map((item) => item.mentionId));
     const open = entityMentions(view.bundle.compilerSnapshot).filter((item) => overlaps(item.anchor, scope.range) && !resolved.has(item.id));
     return [
       `Resolve the remaining entity mentions in ${scope.title}: pronouns, titles, nominal references, same-name collisions and exceptions to lexicon decisions. Use resolve_mentions; propose_entities for anyone not yet an entity (an unnamed person gets a qualified derived label). Then call finish_scope.`,

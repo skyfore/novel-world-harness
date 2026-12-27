@@ -3,7 +3,7 @@ import { z } from "zod";
 import { contentHash } from "../../world/canonical.js";
 import { observationWindows } from "./observation.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
-import { dependencyKind, type LifeReview } from "./store.js";
+import { dependencyAspect, dependencyKind, type LifeReview } from "./store.js";
 import { ScopeText, spanSelectorSchema, windowUnits } from "./text.js";
 import { pipelineTool, T } from "./tooling.js";
 import type { PipelineView } from "./view.js";
@@ -11,7 +11,7 @@ import type { PipelineView } from "./view.js";
 const input = z.object({
   review: z.string().trim().min(1).max(1_000),
   findings: z.array(z.object({
-    kind: dependencyKind, summary: z.string().trim().min(1).max(500), at: spanSelectorSchema,
+    kind: dependencyKind, aspect: dependencyAspect.optional(), summary: z.string().trim().min(1).max(500), at: spanSelectorSchema,
     basis: z.enum(["stated", "reported", "inferred", "uncertain"]),
     revisit: z.string().trim().min(1).max(500),
   }).strict()).max(128),
@@ -36,6 +36,7 @@ export const lifeStage: StageDefinition = {
       "Read this passage independently. You have no cast, scene list, plot outline or proposed world facts.",
       "Follow daily work, changes of custody, unpaid costs, absent providers, return journeys, information delays, promises, repeated chances, instruction and inherited practices. Include unnamed people.",
       "For each dependency record the exact words at its origin and who must next act, pay, wait or notice a failure. Preserve different hearers and uncertain explanations separately. Never infer recurrence from one draw or a negative fact from a missing record.",
+      "Set aspect when the words specifically describe stock, requirement, capacity, commitment, a negated journey, intention, trigger or attempt. Use separate citations for a condition and its outcome. Omit aspect for an ordinary realized dependency.",
       "A stated journey or transfer requires actual movement or a change of custody. Preserve denials, attempts and plans in the review and record any stated consequences separately. Do not demand a completed transition for them. Cite only the words for this dependency.",
       "Review in both directions. For each result ask what work made it possible. For each departure or commitment look for an arrival, receipt or unresolved obligation. Give a reason if none are present.",
       "Submit one record_life_review then finish_scope. These observations are audit leads and do not establish world truth.",
@@ -47,7 +48,7 @@ export const lifeStage: StageDefinition = {
       name: "record_life_review", label: "Read everyday dependencies",
       description: "Record exact source anchors and the unresolved consequence of each finding in this passage.",
       parameters: Type.Object({ review: T.rationale(), findings: Type.Array(Type.Object({
-        kind: Type.Union(dependencyKind.options.map(kind => Type.Literal(kind))),
+        kind: Type.Union(dependencyKind.options.map(kind => Type.Literal(kind))), aspect: Type.Optional(Type.Union(dependencyAspect.options.map(item => Type.Literal(item)))),
         summary: Type.String(), at: T.span(), basis: Type.Union(input.shape.findings.element.shape.basis.options.map(basis => Type.Literal(basis))),
         revisit: Type.String(),
       }, { additionalProperties: false }), { maxItems: 128 }) }, { additionalProperties: false }),

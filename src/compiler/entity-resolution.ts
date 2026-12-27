@@ -40,7 +40,7 @@ export const identityResolutionSchema = z.object({
   id: idSchema,
   sourceId: idSchema,
   mentionId: idSchema,
-  status: z.enum(["resolved", "ambiguous", "new-entity", "unresolved", "non-referential", "misidentified"]),
+  status: z.enum(["resolved", "ambiguous", "new-entity", "unresolved", "non-referential", "misidentified", "joint", "distributive", "collective"]),
   entityId: idSchema.optional(),
   intendedEntityId: idSchema.optional(),
   candidates: z.array(identityResolutionCandidateSchema).max(32),
@@ -70,6 +70,11 @@ export const identityResolutionSchema = z.object({
     }
   } else if (value.entityId) {
     ctx.addIssue({ code: "custom", path: ["entityId"], message: `${value.status} resolution cannot select an entityId` });
+  }
+  if (value.status === "joint" || value.status === "distributive" || value.status === "collective") {
+    if (value.aliasType || (value.status === "collective" ? candidateIds.length !== 0 : candidateIds.length < 2)) {
+      ctx.addIssue({ code: "custom", path: ["candidates"], message: "Plural readings bind all named members. An unnamed collective has no individual candidates or alias." });
+    }
   }
   if (value.status === "ambiguous" && value.candidates.length < 2) {
     ctx.addIssue({ code: "custom", path: ["candidates"], message: "Ambiguous resolution requires at least two candidates" });
@@ -559,6 +564,11 @@ export async function inspectEntityResolutionCoverage(
       invalidResolutionIds.add(resolution.id);
       continue;
     }
+    if ((resolution.status === "collective" && mention.form !== "collective")
+      || (["joint", "distributive"].includes(resolution.status) && !["collective", "pronoun", "nominal"].includes(mention.form))) {
+      errors.push(`${resolution.id}: incompatible form for a plural resolution`);
+      invalidResolutionIds.add(resolution.id);
+    }
     for (const candidate of resolution.candidates) {
       const entity = entities.get(candidate.entityId);
       if (!entity) {
@@ -580,7 +590,7 @@ export async function inspectEntityResolutionCoverage(
   return {
     sourceId,
     mentions: mentions.size,
-    resolved: resolutions.filter((resolution) => resolution.status === "resolved").length,
+    resolved: resolutions.filter((resolution) => ["resolved", "joint", "distributive", "collective"].includes(resolution.status)).length,
     newEntities: resolutions.filter((resolution) => resolution.status === "new-entity").length,
     ambiguous: resolutions.filter((resolution) => resolution.status === "ambiguous").length,
     unresolved: resolutions.filter((resolution) => resolution.status === "unresolved").length,

@@ -4,10 +4,12 @@ import type { CharacterGoal } from "../../world/actors.js";
 import type { EventExecution } from "../../world/event-execution.js";
 import type { CanonicalEvent, Entity, EventParticipation, StateOperation } from "../../world/model.js";
 import { effectsByEvent, type SemanticEffect } from "../../world/semantic-effect.js";
+import { BID_RESOURCE, occurrenceMeaningIssues } from "../../world/resource-contest.js";
 import { directedStateChange, sharedPassage } from "../../world/semantic-state.js";
 import { EvidenceAssertionStore } from "../evidence-assertions.js";
 import type { CompilerProposalKind } from "../proposals.js";
 import { convergeCanonical, submitCanonical } from "./canon.js";
+import { PRIORITIZE_DESTINATION } from "./domain-modules.js";
 import { openingResourceRequests } from "./opening-resources.js";
 import { verifiedPassage } from "./text.js";
 import type { StageContext } from "./runner.js";
@@ -205,13 +207,85 @@ export function planTransitions(c: Canon, changedEvents: readonly CanonicalEvent
   return goals;
 }
 
+/** Lower only an explicit planning goal. The selected destination comes from
+ * its completion predicate, never from the order of a set, a journey or the
+ * eventual outcome of the wider commitment. */
+export function destinationChoices(c: Canon, bytes: Uint8Array): CharacterGoal[] {
+  const entities = byId(c.entities), events = byId(c.events);
+  const result: CharacterGoal[] = [];
+  for (const goal of c.goals) {
+    if (goal.candidateAction || goal.actionPatterns?.length || goal.completion?.length !== 1) continue;
+    const choice = goal.completion[0]!, id = goal.actorId;
+    if (choice.op !== "fact-equals" || choice.entityId !== id || choice.field !== "character.priorityDestination"
+      || typeof choice.value !== "string" || entities.get(choice.value)?.kind !== "location"
+      || !goal.targetIds?.includes(choice.value) || !goal.evidence.every(ref => verifiedPassage(bytes, ref))) continue;
+    const place = choice.value;
+    const route = goal.activation?.preconditions.find(p => p.op === "entity-in" && p.entityId === id
+      && p.field === "character.proposedDestinations" && p.member === place);
+    if (route?.op !== "entity-in" || !goal.activation?.afterCanonicalEventIds.some(anchor => {
+      const e = events.get(anchor);
+      return e?.participants.includes(id) && e.participants.includes(place)
+        && sharedPassage(goal.evidence, e.evidence) && e.evidence.every(ref => verifiedPassage(bytes, ref))
+        && e.observedOutcome.operations.some(op => op.op === "set" && op.entityId === id
+          && op.field === route.field && Array.isArray(op.value) && op.value.includes(place));
+    })) continue;
+    result.push({ ...goal, candidateAction: {
+      title: goal.description, participants: [id, place], preconditions: [route],
+      action: { lane: "schema-bound", schemaId: PRIORITIZE_DESTINATION, parameters: {}, roleBindings: [
+        { roleId: "planner", entityIds: [id] }, { roleId: "place", entityIds: [place] },
+      ] }, proposedDelta: { version: 1, operations: [{ op: "set", entityId: id, field: choice.field, value: place }] },
+    } });
+  }
+  return result;
+}
+
+/** Lift a source-described attempt into a choice, never into an approval.
+ * The scene clock can reach the trigger before its canonical outcome is
+ * committed. A role must have its own witnessed need and grounded bid. */
+export function contestGoals(c: Canon, bytes: Uint8Array): CharacterGoal[] {
+  const events = byId(c.events), entities = byId(c.entities);
+  const result: CharacterGoal[] = [];
+  for (const event of c.events) {
+    const rule = event.resourceContest;
+    if (!rule || occurrenceMeaningIssues(event, entities, events).length) continue;
+    const trigger = events.get(rule.triggerEventId)!, attempt = events.get(rule.attemptEventId)!;
+    if (trigger.storyTime.kind === "unknown" || trigger.storyTime.kind === "relative"
+      || ![trigger, attempt, event].every(e => e.evidence.length && e.evidence.every(ref => verifiedPassage(bytes, ref)))) continue;
+    for (const id of rule.contenderIds) {
+      const resource = rule.resourceId;
+      if (!attempt.observedOutcome.operations.some(op => op.op === "add-member" && op.entityId === id
+        && op.field === "character.resourceBids" && op.member === resource)) continue;
+      const candidates = c.goals.filter(g => {
+        const window = g.activation?.storyWindow, action = g.candidateAction;
+        return g.actorId === id && g.targetIds?.includes(resource) && sharedPassage(g.evidence, attempt.evidence)
+          && g.evidence.every(ref => verifiedPassage(bytes, ref)) && window?.kind === "relative"
+          && window.relation === "during" && window.anchorEventId === trigger.id && !window.offset
+          && !g.completion?.length && !g.actionPatterns?.length && action && !action.proposedDelta.operations.length
+          && Object.keys(action).every(key => ["participants", "title", "proposedDelta", "preconditions"].includes(key));
+      });
+      if (candidates.length !== 1) continue;
+      const goal = candidates[0]!, original = goal.candidateAction!;
+      const need = { op: "entity-in" as const, entityId: id, field: "character.resourceNeeds", member: resource };
+      const bid = { op: "add-member" as const, entityId: id, field: "character.resourceBids", member: resource };
+      result.push({ ...goal, activation: { ...goal.activation!, storyWindow: trigger.storyTime },
+        completion: [{ ...bid, op: "entity-in" }], candidateAction: {
+          title: attempt.title, participants: [id, resource], preconditions: [...original.preconditions, need],
+          action: { lane: "schema-bound", schemaId: BID_RESOURCE, parameters: {}, roleBindings: [
+            { roleId: "bidder", entityIds: [id] }, { roleId: "item", entityIds: [resource] },
+          ] }, proposedDelta: { version: 1, operations: [bid] },
+        } });
+    }
+  }
+  return result;
+}
+
 /** Apply only through the usual source-scoped proposal, evidence and convergence checks. */
 export async function repairExecution(ctx: StageContext, view: PipelineView) {
   const c = view.bundle.canonical, bytes = view.bytes.subarray(0, ctx.limit);
   const opening = openingResourceRequests(c, bytes);
   const repairs = executionRepairs(c, bytes);
   const transitions = planTransitions(c, repairs.events);
-  const support = anchoredSupportGoals(c, repairs.events);
+  const support = [...anchoredSupportGoals(c, repairs.events), ...destinationChoices(c, bytes), ...contestGoals(c, bytes)];
   const evidence = new EvidenceAssertionStore(ctx.root);
   const scope = "mechanisms-" + ctx.sourceId;
   const submit = async (kind: CompilerProposalKind, payload: { id: string } | Canon["initialWorld"], original?: unknown) => {
@@ -221,7 +295,7 @@ export async function repairExecution(ctx: StageContext, view: PipelineView) {
     if (prior && prior.artifactHash !== contentHash(original)) throw new Error("Stale evidence for " + kind + "/" + id);
     await submitCanonical({ ...ctx, generatedBy: {} }, scope, kind, payload, "pipeline-mechanisms", prior?.assertions);
   };
-  if (opening.goals.length) await installDomainModules(ctx);
+  if (opening.goals.length || support.some(g => g.candidateAction?.action?.lane === "schema-bound")) await installDomainModules(ctx);
   if (opening.additions.length) await submit("initial-world", { ...c.initialWorld,
     delta: { version: 1, operations: [...c.initialWorld.delta.operations, ...opening.additions] } }, c.initialWorld);
   for (const goal of [...opening.goals, ...transitions]) await submit("character-goal", goal);

@@ -97,6 +97,7 @@ import {
 import { ProjectionService, type ProjectionOptions, type WorldProjectionBundle } from "./projection-service.js";
 import { WorldSnapshotStore } from "./snapshot.js";
 import { deriveProgressCertificate, hasMaterialProgress } from "./progress.js";
+import { resourceDecisionIssues, resolveResourceContest, type ResourceContestInput } from "./resource-contest.js";
 import { resolveActionInvocation, type ActionSchema } from "./action-ontology.js";
 import { normalizeActorProposal } from "./action-invocation.js";
 import { validateEffectObligations } from "./effect-obligations.js";
@@ -216,6 +217,7 @@ export function validateEventProposal(
   const proposal = normalizeActorProposal(eventProposalSchema.parse(proposalInput));
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
+  errors.push(...resourceDecisionIssues(proposal, state, context, options.realizedCanonicalEventIds));
   errors.push(...identityConsumptionIssues(proposal, context.entities, new Map(context.stateSchema.list().map(s => [s.key, s])), context));
   if (proposal.expectedParentCommit !== head) errors.push({ code: "STALE_PARENT", message: `Expected ${proposal.expectedParentCommit}, current head is ${head}` });
   if (state.atCommit !== head) errors.push({ code: "STATE_HEAD_MISMATCH", message: `Projected state ${state.atCommit} does not match ${head}` });
@@ -762,7 +764,11 @@ export class WorldEngine {
     return this.evaluateProposal(proposal, true);
   }
 
-  private async evaluateProposal(proposal: EventProposal, persist: boolean, previewHead?: CommitId): Promise<CommitProposalResult> {
+  resolveResourceContest(input: ResourceContestInput) {
+    return resolveResourceContest(this, input, proposal => this.evaluateProposal(proposal, true, undefined, true));
+  }
+
+  private async evaluateProposal(proposal: EventProposal, persist: boolean, previewHead?: CommitId, hostDecision = false): Promise<CommitProposalResult> {
     if (persist && previewHead) throw new Error("Historical previews cannot commit; validate against the live branch head.");
     let parsed = normalizeActorProposal(eventProposalSchema.parse(proposal));
     const branch = await this.branches.read(parsed.branchId);
@@ -817,6 +823,8 @@ export class WorldEngine {
     let semanticDelta: import("./model.js").BranchSemanticDelta | undefined;
     let stagedSemantics = projection.semantics;
     const semanticErrors: ValidationIssue[] = [...recoveryErrors, ...validateActorOutcomeOwnership(parsed, projection, context.normTemplates, context.processTemplates), ...capacityUseIssues(parsed, projection.processes, projection.processes, context.processTemplates ?? new Map(), context.perceptionObservations, context.actionSchemas)];
+    if (parsed.resourceDecision && !hostDecision) semanticErrors.push({ code: "RESOURCE_DECISION_NOT_AUTHORIZED",
+      message: "Only host adjudication may provide priority scores." });
     if ((parsed.source === "player" || parsed.source === "actor") && parsed.actorId) {
       const knownClaimIds = new Set(Object.values(projection.knowledge.actors[parsed.actorId] ?? {}).filter(isActionableKnowledge).map((fact) => fact.claimId));
       const check = (mechanism: Parameters<typeof mechanismIsDisclosed>[0] | undefined, path: string) => {
@@ -1222,6 +1230,7 @@ export class WorldEngine {
       parent: head,
       proposalId: parsed.proposalId,
       proposalSource: parsed.source,
+      ...(parsed.resourceDecision ? { resourceDecision: parsed.resourceDecision } : {}),
       actorId: parsed.actorId,
       title: parsed.title,
       logicalTime,
@@ -1255,6 +1264,7 @@ export class WorldEngine {
       ...(parsed.timeAdvance ? { timeAdvance: parsed.timeAdvance } : {}),
       proposalId: parsed.proposalId,
       proposalSource: parsed.source,
+      ...(parsed.resourceDecision ? { resourceDecision: parsed.resourceDecision } : {}),
       ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
       title: parsed.title,
       ...(parsed.actorObservations ? { actorObservations: structuredClone(parsed.actorObservations) } : {}),

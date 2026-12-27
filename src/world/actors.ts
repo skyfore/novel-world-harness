@@ -674,16 +674,21 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
         const speechEnvelope = conditionalSpeechEnvelope(spokenUtterances, context, projection);
         if (reacting && !localActors.has(goal.actorId) && !speechEnvelope) continue;
         const actionParticipants = action.participants ?? (reacting ? goal.targetIds ?? (responseTo ? [initiatingActorId] : []) : []);
-        // Scene presence enumerates people. A request also needs its item role,
-        // even though referencing an unmet need proves no physical possession.
-        const referencedNeed = (id: string) => context.entities.get(id)?.kind === "artifact" && action.action?.lane === "schema-bound"
-          && action.proposedDelta.operations.length === 1
-          && action.preconditions.some(p => p.op === "entity-in" && p.entityId === goal.actorId
-            && p.field === "character.resourceNeeds" && p.member === id)
-          && action.proposedDelta.operations.every(op => op.op === "add-member" && op.entityId === goal.actorId
-            && op.field === "character.resourceRequests" && op.member === id);
+        // Physical presence only enumerates people. Keep an explicitly
+        // referenced option for a self-only choice, without granting custody.
+        const referencedOption = (id: string) => {
+          const [op] = action.proposedDelta.operations;
+          if (action.action?.lane !== "schema-bound" || action.proposedDelta.operations.length !== 1
+            || !op || !("entityId" in op) || op.entityId !== goal.actorId) return false;
+          const kind = context.entities.get(id)?.kind;
+          const field = kind === "artifact" && op.op === "add-member" && op.member === id
+            && ["character.resourceRequests", "character.resourceBids"].includes(op.field) ? "character.resourceNeeds"
+            : kind === "location" && op.op === "set" && op.value === id && op.field === "character.priorityDestination"
+              ? "character.proposedDestinations" : undefined;
+          return field && action.preconditions.some(p => p.op === "entity-in" && p.entityId === goal.actorId && p.field === field && p.member === id);
+        };
         const participants = [...new Set([goal.actorId, ...actionParticipants])]
-          .filter(id => !reacting || id === goal.actorId || localActors.has(id) || id === initiatingActorId || referencedNeed(id));
+          .filter(id => !reacting || id === goal.actorId || localActors.has(id) || id === initiatingActorId || referencedOption(id));
         const proposalId = `goal-${contentHash({ goalId: goal.id, actionIndex, branchId, commitId }).slice(0, 24)}`;
         const progress: NarrativeProgress = {
           version: 1,

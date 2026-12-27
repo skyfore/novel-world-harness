@@ -79,9 +79,14 @@ export function validateSemanticEffect(effect: SemanticEffect, catalog: StateMea
   return issues;
 }
 
+export function semanticSupportPaths(kind: SemanticEffect["kind"]): string[] {
+  return ["/canonicalEventId", "/subjectEntityId", "/kind", "/validTime",
+    ...(kind === "state-change" ? ["/args/field", "/args/value"] : ["/args/capacity", "/args/duration"])];
+}
+
 /** Every semantic field needs this artifact's own exact source support. */
 export function validateSemanticEffectEvidence(effect: SemanticEffect, assertions: readonly EvidenceAssertion[]): ValidationIssue[] {
-  const paths = ["/canonicalEventId", "/subjectEntityId", "/kind", "/validTime", ...(effect.kind === "state-change" ? ["/args/field", "/args/value"] : ["/args/capacity", "/args/duration"])];
+  const paths = semanticSupportPaths(effect.kind);
   return paths.filter(pointer => !assertions.some(a => a.target.artifactKind === "semantic-effect" && a.target.artifactId === effect.id && a.target.jsonPointer === pointer && a.relation === "supports" && a.strength !== "weak-inference" && a.anchors.length > 0))
     .map(pointer => ({ code: "SEMANTIC_EFFECT_EVIDENCE_MISSING", message: `Semantic effect ${effect.id} requires exact support at ${pointer}`, path: pointer }));
 }

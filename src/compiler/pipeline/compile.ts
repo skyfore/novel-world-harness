@@ -22,7 +22,7 @@ import { worldStage } from "./world.js";
  * source → life → census → observation → identity → scenes → world → roster → opening → closure
  * then archive / admit and the certification track, driven by compile-novel.
  */
-export const PIPELINE_VERSION = 62 as const;
+export const PIPELINE_VERSION = 63 as const;
 export const PIPELINE_STAGE_ORDER = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"] as const satisfies readonly PipelineModelStage[];
 
 export const STAGE_DEFINITIONS: Record<PipelineModelStage, StageDefinition> = {

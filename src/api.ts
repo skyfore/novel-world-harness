@@ -427,6 +427,7 @@ export { catalogForSource, choosePlayExperience, choosePlayInstance, choosePlayN
 export { inspectPlayExperience, listPlayableCharacters, performPlayTurn, resolveCharacter, resolveNovelSource, selectPlayExperience, type PlayExperienceCatalog, type PlayableCharacter, type PlayInstanceSummary, type PlayTurnOutcome, type SelectedPlayExperience } from "./world/play-experience.js";
 export { runCanonReplay, runIsolatedCanonReplay, verifyHistoryReplay, type CanonReplayResult, type IsolatedCanonReplayResult, type ReplayDiagnostic } from "./world/replay.js";
 export { committedHistory, experiencedCanonicalEvents, projectActorScene, realizedCanonicalEvents, type ActorSceneProjection, type CommittedHistoryEntry, type SceneEventProjection } from "./world/scene.js";
+export { type ResourceContestInput } from "./world/resource-contest.js";
 export { WorldRuntime, actorCandidateFootprint, actorSafeWorldMoveTrace, adjudicateActorCandidates, playerWorldResponseResolutionSchema, type ActorCandidateFootprint, type ActorConflictKind, type ActorSafeWorldMoveTrace, type AdjudicationConflict, type CanonicalRecoveryResult, type CanonicalRecoveryTrace, type MoveCandidateTrace, type MoveDecisionGateTrace, type MoveInput, type MoveResult, type PlayerWorldResponseOption, type PlayerWorldResponseResolution, type PlayerWorldResponseResolver, type PlayerWorldResponseResolverInput, type PlayerWorldResponseResult, type ProposalBindingTrace, type ProposalFootprintTrace, type WorldMoveTrace } from "./world/runtime.js";
 export {
   PROJECTION_REDUCER_VERSIONS,

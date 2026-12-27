@@ -1,3 +1,4 @@
+import { relativeContestRoles } from "./resource-contest.js";
 import { entryKnowledgeSupplement } from "./entry-knowledge.js";
 import { remoteEntryOccurrenceIssues } from "./entry-agency.js";
 import { assessEntryState, entryContextFields } from "./entry-contract.js";
@@ -382,7 +383,11 @@ export function deriveSceneEntrySeed(input: PreparedNovelBundle, cutId: string, 
     return done("checkpoint", seedForEntry(bundle, actorId, entryPoint(`${actor.canonicalName} 的亲历场景`, compiled.readerSetup, structuredClone(target.evidence)), checkpoint));
   }
 
-  const scene = scenes.find((candidate) => candidate.presentActorIds.includes(actorId));
+  const events = new Map(bundle.canonical.events.map(e => [e.id, e]));
+  const scene = scenes.map(candidate => {
+    const roles = relativeContestRoles(candidate.eventIds, events);
+    return { ...candidate, presentActorIds: candidate.presentActorIds.filter(id => !roles.has(id)) };
+  }).find(candidate => candidate.presentActorIds.includes(actorId));
   if (!scene) throw new Error(`ENTRY_CONTEXT_MISSING: ${actorId} is not present in a scene that starts at this cut`);
   const checkpoint = derivedSceneCheckpoint(bundle, timeline, opening, target, scene, actor);
   return done("derived", seedForEntry(bundle, actorId, entryPoint(`${actor.canonicalName} 的场景入场`, checkpoint.readerSetup, structuredClone(scene.evidence)), checkpoint, true));

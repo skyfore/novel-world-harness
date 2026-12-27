@@ -1,3 +1,4 @@
+import { relativeContestRoles } from "../world/resource-contest.js";
 import { missingLifeDependencies } from "./life-dependencies.js";
 import { playMinimum } from "./cut-admission-schema.js";
 import fs from "node:fs/promises";
@@ -244,7 +245,11 @@ function sceneEntryCandidates(
     characters ??= new Set(bundle.canonical.entities.filter((entity) => entity.kind === "character").map((entity) => entity.id));
     const event = events.get(cut.beforeEventId);
     const checkpointActors = new Set((event?.characterEntryCheckpoints ?? []).map((checkpoint) => checkpoint.actorId));
-    const present = cut.sceneIds.flatMap(id => scenes.get(id)!.presentActorIds);
+    const present = cut.sceneIds.flatMap(id => {
+      const scene = scenes.get(id)!;
+      const roles = relativeContestRoles(scene.eventIds, events);
+      return scene.presentActorIds.filter(actor => !roles.has(actor));
+    });
     const actors = new Set([...(cut.index === baseline ? openingActors : []), ...checkpointActors, ...present].filter((id) => characters!.has(id)));
     return [...actors].sort().map((actorId): CutEntryCandidate => ({
       actorId,

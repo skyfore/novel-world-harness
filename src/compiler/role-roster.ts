@@ -54,7 +54,17 @@ export function buildRoleRoster(input: {
   for (const mention of input.annotations) {
     if (mention.sourceId !== input.sourceId || mention.annotationType !== "entity-mention" || !mention.kindCandidates.includes("character")) continue;
     const resolution = resolutions.get(mention.id);
-    if (resolution?.status === "non-referential") continue;
+    if (resolution?.status === "non-referential" || resolution?.status === "collective") continue;
+    if (resolution?.status === "joint" || resolution?.status === "distributive") {
+      for (const { entityId } of resolution.candidates) {
+        const member = byEntity.get(entityId);
+        if (member) {
+          member.mentionIds.push(mention.id);
+          member.resolutionIds.push(resolution.id);
+        }
+      }
+      continue;
+    }
     const quarantined = input.entities.find(entity => entity.identityConsumption?.mentionId === mention.id
       && entity.identityConsumption.sourceId === input.sourceId && resolution?.status === "unresolved"
       && entity.identityConsumption.resolutionId === resolution.id && entity.identityConsumption.resolutionRevisionHash === contentHash(resolution));

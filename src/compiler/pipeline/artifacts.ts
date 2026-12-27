@@ -1,3 +1,4 @@
+import { semanticSupportPaths } from "../../world/semantic-effect.js";
 import { Type } from "typebox";
 import { z } from "zod";
 import crypto from "node:crypto";
@@ -25,14 +26,29 @@ type Citation = z.infer<typeof citation>;
  * host-built EvidenceRefs, and fill a missing top-level `evidence` from the
  * item's citations. The model never writes offsets or hashes.
  */
-export function bindEvidence(payload: unknown, text: ScopeText, citations: readonly Citation[]): unknown {
+export function bindEvidence(payload: unknown, text: ScopeText, citations: readonly Citation[],
+  support: readonly z.infer<typeof supportSchema>[] = []): unknown {
   const resolve = (items: readonly Citation[]) => items.map((item) => text.evidence("unit" in item ? text.span(item) : text.extent(item)));
-  const visit = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(visit);
+  // Only the matching path and exact anchor can change the default strength.
+  // Siblings can cite the same words with different interpretations.
+  const visit = (value: unknown, path = ""): unknown => {
+    if (Array.isArray(value)) return value.map((item, i) => visit(item, path + "/" + i));
     if (!value || typeof value !== "object") return value;
     const record = value as Record<string, unknown>;
-    if ("$evidence" in record && Object.keys(record).length === 1) return resolve(z.array(citation).min(1).parse(record.$evidence));
-    return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, visit(item)]));
+    if ("$evidence" in record && Object.keys(record).length === 1) {
+      const refs = resolve(z.array(citation).min(1).parse(record.$evidence));
+      const parent = path.replace(/\/evidence$/u, "");
+      const bindings = support.filter(s => s.path === parent && s.relation === "supports")
+        .flatMap(s => resolve(s.citations).map(ref => ({ span: ref.span, strength: s.strength })));
+      for (const ref of refs) {
+        const strengths = new Set(bindings.filter(({ span }) => span.sourceId === ref.span.sourceId && span.startByte === ref.span.startByte
+          && span.endByte === ref.span.endByte && span.quoteHash === ref.span.quoteHash).map(b => b.strength));
+        if (strengths.size > 1) throw new Error("Conflicting support strengths at " + parent);
+        ref.strength = [...strengths][0] ?? ref.strength;
+      }
+      return refs;
+    }
+    return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, visit(item, path + "/" + key.replaceAll("~", "~0").replaceAll("/", "~1"))]));
   };
   const bound = visit(payload) as Record<string, unknown>;
   if (bound && typeof bound === "object" && !Array.isArray(bound) && !("evidence" in bound) && citations.length) bound.evidence = resolve(citations);
@@ -85,7 +101,7 @@ export const DISPOSABLE: Record<string, readonly PipelineDisposition["verdict"][
   "agency.effectful-goals": ["not-stated"],
   "entry.opening": ["not-stated"],
   "characters.roster-modelled": ["not-stated"],
-  // Reviewed exceptions for ratio measures: they close a gap-loop item, and the target's slack absorbs them.
+  // Reviewed exceptions close individual queue items. Agentless events also leave the applicable denominator.
   "observation.speech-attributed": ["unknown"],
   "events.typed-agent": ["not-stated"],
   "events.speech-in-beats": ["narration-only"],
@@ -137,6 +153,9 @@ export function artifactTools(ctx: StageContext, scope: ScopePlan, range = scope
             jsonSchema.description = "Host-supplied evidence reference. Cite the source in items[].evidence or replace the nested array with {$evidence: [citation]}.";
           },
         });
+        if (kind === "semantic-effect") return { kind, schema,
+          requiredSupport: { "state-change": semanticSupportPaths("state-change"), "temporary-incapacity": semanticSupportPaths("temporary-incapacity") },
+          instructions: "Cite each listed JSON pointer in support with its own explicit or strongly inferred evidence. Whole-record evidence alone does not establish these fields." };
         return { kind, schema };
       },
     }),
@@ -149,7 +168,7 @@ export function artifactTools(ctx: StageContext, scope: ScopePlan, range = scope
       async execute(input) {
         const { view, scopeText } = await text();
         const result = await applyEach(input.items, async (item) => {
-          const payload = bindEvidence(item.payload, scopeText, item.evidence);
+          const payload = bindEvidence(item.payload, scopeText, item.evidence, item.support);
           if (item.kind === "entity") checkCharacterNames(view, entitySchema.parse(payload));
           return submitCanonical(ctx, scope.id, item.kind, payload, `pipeline-${item.kind}`, buildAssertions(ctx, scope.id, scopeText, item.kind, payload, item.evidence, item.support));
         });

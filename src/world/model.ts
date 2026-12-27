@@ -1452,9 +1452,26 @@ export const actionInvocationSchema = z.discriminatedUnion("lane", [
 ]);
 export type ActionInvocation = z.infer<typeof actionInvocationSchema>;
 
+/** One source-backed, single-item decision. Priority is a branch input, never a default ordering of names. */
+export const resourceContestSchema = z.object({
+  resourceId: idSchema, adjudicatorId: idSchema, triggerEventId: idSchema, attemptEventId: idSchema,
+  contenderIds: z.tuple([idSchema, idSchema]),
+  relativeRoles: z.object({ higher: idSchema, other: idSchema }).strict().optional(),
+  allocation: z.literal("unique-higher-priority"),
+}).strict().superRefine((rule, ctx) => {
+  const ids = [rule.resourceId, rule.adjudicatorId, ...rule.contenderIds, ...Object.values(rule.relativeRoles ?? {})];
+  if (new Set(ids).size !== ids.length || rule.triggerEventId === rule.attemptEventId) {
+    ctx.addIssue({ code: "custom", message: "Resource, adjudicator, contenders, relative roles and event anchors must be distinct." });
+  }
+});
+export type ResourceContest = z.infer<typeof resourceContestSchema>;
+
 export const canonicalEventSchema = z.object({
   id: idSchema,
   title: z.string().min(1),
+  /** A negative observation records a denial, never a positive movement. */
+  negatedJourney: z.object({ actorId: idSchema, destinationId: idSchema }).strict().optional(),
+  resourceContest: resourceContestSchema.optional(),
   /** Completed-event recap for a reader who enters at a later source scene. */
   readerSummary: z.string().trim().min(1).max(1_500).optional(),
   participants: z.array(idSchema),
@@ -1644,12 +1661,18 @@ export const actorAffectSchema = z.object({
 }).strict();
 export type ActorAffect = z.infer<typeof actorAffectSchema>;
 
+/** Host-supplied scores in the frozen contest's contender order. */
+export const resourceDecisionSchema = z.object({
+  ruleEventId: idSchema, priorities: z.tuple([z.number().finite(), z.number().finite()]),
+}).strict();
+
 export const eventProposalBaseSchema = z
   .object({
     proposalId: idSchema,
     branchId: idSchema,
     expectedParentCommit: idSchema,
     source: z.enum(["player", "actor", "background", "canon-candidate", "compiler"]),
+    resourceDecision: resourceDecisionSchema.optional(),
     actorId: idSchema.optional(),
     title: z.string().min(1),
     actorObservations: z.array(actorEventObservationSchema).max(128).optional(),
@@ -1765,6 +1788,7 @@ export const committedEventSchema = z
     timeAdvance: timeAdvanceSchema.optional(),
     proposalId: idSchema.optional(),
     proposalSource: eventProposalSchema.shape.source.optional(),
+    resourceDecision: resourceDecisionSchema.optional(),
     title: z.string().min(1),
     actorObservations: z.array(actorEventObservationSchema).max(128).optional(),
     actorAffects: z.array(actorAffectSchema).max(128).optional(),

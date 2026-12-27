@@ -47,6 +47,7 @@ import {
   validateCommittedKnowledgeAcquisitionTrace,
 } from "./attribution-trace.js";
 import { findKnowledgeDeltas, validateKnowledgeSemanticReferences } from "../world/knowledge-semantics.js";
+import { occurrenceMeaningIssues } from "../world/resource-contest.js";
 import { validateEventParticipationCatalog } from "../world/event-semantics.js";
 import { eventRelationProjectsLegacyCausalParent, validateEventRelationCatalog } from "../world/event-relations.js";
 import {
@@ -939,6 +940,7 @@ export async function auditCompiler(
       : [{ code: "UNKNOWN_EVENT_FRAME", message: `Event ${event.id} references unknown frame ${event.frameInstance.frameId}`, path: `events.${event.id}.frameInstance.frameId` }];
   });
   const actionValidation = [
+    ...events.flatMap(event => occurrenceMeaningIssues(event, entityCatalog, eventCatalog)),
     ...actionSchemas.flatMap((schema) => validateActionSchemaCatalog(schema, entityCatalog, new Set(eventCatalog.keys()))),
     ...events.flatMap((event) => event.action
       ? resolveActionInvocation(event.action, actionSchemaCatalog, entityCatalog, {

@@ -1,3 +1,4 @@
+import { APPROVE_RESOURCE, BID_RESOURCE } from "../../world/resource-contest.js";
 import { actionSchemaSchema, type ActionSchema } from "../../world/action-ontology.js";
 import { canonicalJson } from "../../world/canonical.js";
 
@@ -14,7 +15,9 @@ import { canonicalJson } from "../../world/canonical.js";
  * life status is unknown, which would block every character whose life the
  * text never mentions.
  */
-export const BASE_ACTION_MODULE = { moduleId: "base-actions", moduleVersion: "3" } as const;
+export const BASE_ACTION_MODULE = { moduleId: "base-actions", moduleVersion: "4" } as const;
+export const PRIORITIZE_DESTINATION = "base-action-prioritize-destination";
+export { BID_RESOURCE };
 export const REQUEST_RESOURCE = "base-action-request-resource";
 
 const character = (id: string, label: string, min = 1, max = 1) => ({ id, label, allowedEntityKinds: ["character" as const], minCardinality: min, maxCardinality: max });
@@ -22,6 +25,32 @@ const induction = { kind: "domain-module" as const, ...BASE_ACTION_MODULE };
 const envelope = (fields: string[], operations: number, knowledge: boolean, scene: boolean) => ({ maxStateOperations: operations, allowedStateFields: fields, allowsKnowledge: knowledge, allowsTimeAdvance: true, allowsSceneTransition: scene });
 
 export const BASE_ACTION_SCHEMAS: readonly ActionSchema[] = Object.freeze([
+  {
+    ontologyVersion: "action-schema-v1", id: PRIORITIZE_DESTINATION, name: "Prioritize destination", visibility: "public",
+    roles: [character("planner", "Planner"), { id: "place", label: "Destination", allowedEntityKinds: ["location"], minCardinality: 1, maxCardinality: 1 }],
+    initiatorRoleId: "planner", parameters: [],
+    preconditions: [{ op: "entity-in", entity: { kind: "role", roleId: "planner" }, field: "character.proposedDestinations", member: { kind: "role", roleId: "place" } }],
+    stateEffects: [{ op: "set", entity: { kind: "role", roleId: "planner" }, field: "character.priorityDestination", value: { source: "role", roleId: "place" }, required: true }],
+    effectEnvelope: { ...envelope(["character.priorityDestination"], 1, false, false), allowsTimeAdvance: false }, induction, evidence: [],
+  },
+  {
+    ontologyVersion: "action-schema-v1", id: APPROVE_RESOURCE, name: "Approve highest-priority bid", visibility: "public",
+    roles: [character("adjudicator", "Adjudicator"), { id: "item", label: "Item", allowedEntityKinds: ["artifact"], minCardinality: 1, maxCardinality: 1 },
+      character("recipient", "Recipient"), character("other", "Other contender")],
+    initiatorRoleId: "adjudicator", parameters: [],
+    preconditions: ["recipient", "other"].map(roleId => ({ op: "entity-in" as const, entity: { kind: "role" as const, roleId },
+      field: "character.resourceBids", member: { kind: "role" as const, roleId: "item" } })),
+    stateEffects: [{ op: "set", entity: { kind: "role", roleId: "item" }, field: "artifact.approvedRecipient", value: { source: "role", roleId: "recipient" }, required: true }],
+    effectEnvelope: { ...envelope(["artifact.approvedRecipient"], 1, false, false), allowsTimeAdvance: false }, induction, evidence: [],
+  },
+  {
+    ontologyVersion: "action-schema-v1", id: BID_RESOURCE, name: "Enter a resource contest", visibility: "public",
+    roles: [character("bidder", "Bidder"), { id: "item", label: "Item", allowedEntityKinds: ["artifact"], minCardinality: 1, maxCardinality: 1 }],
+    initiatorRoleId: "bidder", parameters: [],
+    preconditions: [{ op: "entity-in", entity: { kind: "role", roleId: "bidder" }, field: "character.resourceNeeds", member: { kind: "role", roleId: "item" } }],
+    stateEffects: [{ op: "add-member", entity: { kind: "role", roleId: "bidder" }, field: "character.resourceBids", member: { kind: "role", roleId: "item" }, required: true }],
+    effectEnvelope: { ...envelope(["character.resourceBids"], 1, false, false), allowsTimeAdvance: false }, induction, evidence: [],
+  },
   {
     ontologyVersion: "action-schema-v1", id: REQUEST_RESOURCE, name: "Request use", visibility: "public",
     roles: [character("requester", "Requester"), { id: "item", label: "Item", allowedEntityKinds: ["artifact"], minCardinality: 1, maxCardinality: 1 }],

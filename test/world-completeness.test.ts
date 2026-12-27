@@ -64,6 +64,17 @@ describe("world-model completeness", () => {
   const report = measureWorldCompleteness(bundle(), source, { policy });
   const byId = new Map(report.measures.map((item) => [item.id, item]));
 
+  it("excludes only explicit, reasoned agentless reviews and keeps raw coverage visible", () => {
+    const book = bundle();
+    book.canonical.events.push({ ...book.canonical.events[0]!, id: "rain", participants: [] });
+    const measure = (verdict: "unknown" | "not-stated", rationale: string) => measureWorldCompleteness(book, source, {
+      policy, dispositions: [{ measureId: "events.typed-agent", subject: "event:rain", verdict, rationale }],
+    }).measures.find(m => m.id === "events.typed-agent");
+    expect(measure("unknown", "No decision yet.")).toMatchObject({ numerator: 1, total: 2 });
+    expect(measure("not-stated", " ")).toMatchObject({ numerator: 1, total: 2 });
+    expect(measure("not-stated", "Weather event.")).toMatchObject({ numerator: 1, total: 1, note: expect.stringContaining("1/2") });
+  });
+
   it("counts source-derived denominators and exposes units whose disposition hides speech or names", () => {
     expect(byId.get("source.accounted")).toMatchObject({ numerator: 4, total: 4, status: "satisfied" });
     // Unit 1 hides unannotated speech (its name is annotated); unit 3 hides speech and a name; unit 2 has no signal.

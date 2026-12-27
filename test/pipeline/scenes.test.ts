@@ -29,6 +29,7 @@ describe("pipeline scenes", () => {
     expect(again.gate!.checks.filter((check) => !check.passed)).toEqual([]);
     expect(second.completed).toEqual([held.id]);
     const view = await loadPipelineView(workspace.root, workspace.source.id);
+    expect(view.bundle.canonical.events.every(event => event.readerSummary?.trim())).toBe(true);
     const scene = view.bundle.canonical.sceneOccurrences[0]!;
     expect(scene).toMatchObject({ locationId: "loc-bell-tower", presentActorIds: ["char-lin-qi", "char-mo-yan"] });
     expect(scene.eventIds).toEqual(["event-ask-for-key", "event-walk-north-gate", "event-hurry"]);

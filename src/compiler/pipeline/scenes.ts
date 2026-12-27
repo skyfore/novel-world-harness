@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { Type, type TSchema } from "typebox";
 import { z } from "zod";
-import { idSchema, knowledgeOperationSchema, participantPresenceModeSchema, predicateSchema, stateOperationSchema, storyTimeSchema, eventParticipationRoleSchema,
+import { canonicalEventSchema, idSchema, knowledgeOperationSchema, participantPresenceModeSchema, predicateSchema, stateOperationSchema, storyTimeSchema, eventParticipationRoleSchema,
   type CanonicalEvent, type EventParticipation, type EvidenceRef } from "../../world/model.js";
 import { SCENE_OCCURRENCE_ONTOLOGY_VERSION, type SceneOccurrence } from "../../world/scene-occurrence.js";
 import { effectOccurrenceIssues, effectsByEvent } from "../../world/semantic-effect.js";
@@ -111,6 +111,7 @@ const sceneInput = z.object({
 const beatInput = z.object({
   items: z.array(z.object({
     id: idSchema, title: z.string().trim().min(1).max(200), readerSummary: z.string().trim().min(1).max(1_500).optional(),
+    negatedJourney: canonicalEventSchema.shape.negatedJourney, resourceContest: canonicalEventSchema.shape.resourceContest,
     mentions: z.array(z.string().min(1)).min(1).max(32),
     participants: z.array(z.object({ entity: idSchema, role: eventParticipationRoleSchema, presence: participantPresenceModeSchema.optional() }).strict()).min(1).max(32),
     effects: z.array(stateOperationSchema).max(16).default([]),
@@ -167,7 +168,12 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
     pipelineTool({
       name: "propose_beats", label: "Propose beats",
       description: "Canonical events for this segment, one per beat: its event-mention ids, typed participants (agent first), state effects and knowledge operations, or noChange with the reviewed reason; story time (exact/range/relative to another event/ordinal/unknown); preconditions and causal parents when the text states them. Evidence is the mentions' extents.",
-      parameters: Type.Object({ items: Type.Array(Type.Object({ id: Type.String(), title: Type.String(), readerSummary: Type.Optional(Type.String()), mentions: Type.Array(Type.String()),
+      parameters: Type.Object({ items: Type.Array(Type.Object({ id: Type.String(), title: Type.String(), readerSummary: Type.Optional(Type.String()),
+        negatedJourney: Type.Optional(Type.Object({ actorId: Type.String(), destinationId: Type.String() })),
+        resourceContest: Type.Optional(Type.Object({ resourceId: Type.String(), adjudicatorId: Type.String(), triggerEventId: Type.String(),
+          attemptEventId: Type.String(), contenderIds: Type.Array(Type.String(), { minItems: 2, maxItems: 2 }),
+          allocation: Type.Literal("unique-higher-priority"), relativeRoles: Type.Optional(Type.Object({ higher: Type.String(), other: Type.String() })) })),
+        mentions: Type.Array(Type.String()),
         participants: Type.Array(Type.Object({ entity: Type.String(), role: beatFields.role, presence: beatFields.presence }, { additionalProperties: false })),
         effects: beatFields.effects, knowledge: beatFields.knowledge, noChange: Type.Optional(Type.String()), storyTime: beatFields.storyTime,
         preconditions: Type.Optional(Type.Array(Type.Unknown())), causalParents: Type.Optional(Type.Array(Type.String())) }, { additionalProperties: false })) }, { additionalProperties: false }),
@@ -190,7 +196,9 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
           const evidence = evidenceOf(text, cited.flatMap((mention) => mention.extentAnchors));
           const characters = [...new Set(item.participants.filter((participant) => entities.get(participant.entity)?.kind === "character").map((participant) => participant.entity))];
           const event: CanonicalEvent = {
-            id: item.id, title: item.title, ...(item.readerSummary ? { readerSummary: item.readerSummary } : {}),
+            id: item.id, title: item.title, readerSummary: item.readerSummary ?? item.title,
+            ...(item.negatedJourney ? { negatedJourney: item.negatedJourney } : {}),
+            ...(item.resourceContest ? { resourceContest: item.resourceContest } : {}),
             participants: [...new Set(item.participants.map((participant) => participant.entity))],
             participantPresence: characters.map((entityId) => ({ entityId, mode: item.participants.find((participant) => participant.entity === entityId)?.presence ?? "physical" })),
             storyTime: item.storyTime, preconditions: item.preconditions, observedOutcome: { version: 1, operations: item.effects },
@@ -287,6 +295,8 @@ export const scenesStage: StageDefinition = {
     return [
       `Scene compilation for ${scope.title}${segment?.annotationType === "discourse-segment" ? ` (${segment.kind})` : ""}.`,
       "1. propose_scene: location (or locationUnknown with the reason), everyone bodily present (every speaker of a line here must be present unless the text says otherwise), viewpoint.",
+      "Use negatedJourney for an explicit denial without a change of location. For a stated priority contest, add both actors' character.resourceBids at the attempt during its trigger, then resourceContest on the adjudication beat after the attempt. Never supply an unstated winner or transfer.",
+      "When the source offers a route, record character.proposedDestinations only for the participants who know it. A separate planning goal may require the proposed option and complete on character.priorityDestination. Keep rescue and travel outcomes separate.",
       "2. propose_beats: every major event mention becomes an event or is resolved to one (resolve_event_mentions); give each beat a typed agent, effects (state, knowledge) or noChange with the reason, and story time. Use the explicit time expressions; never invent dates.",
       "3. Every line of direct speech must fall inside some beat's mention extent: if dialogue sits outside every event mention, add an event mention covering the exchange (propose_event_mentions) and a beat for it.",
       "4. Create missing participants with propose_entities / resolve_mentions. Then call finish_scope.",

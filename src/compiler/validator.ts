@@ -1,3 +1,4 @@
+import { occurrenceMeaningIssues } from "../world/resource-contest.js";
 import { entryArtifactEvidenceIssues, remoteEntryOccurrenceIssues } from "../world/entry-agency.js";
 import { entryAgencyIssues, playableEntryActorIds } from "../world/entry-agency.js";
 import { assessEntryState, groundedEntryActorIds } from "../world/entry-contract.js";
@@ -468,6 +469,7 @@ export class CompilerValidator {
     errors: ValidationIssue[],
     catalog: CompilerValidationCatalog,
   ): void {
+    errors.push(...occurrenceMeaningIssues(event, entities, events));
     if (!event.evidence.length) errors.push(issue("MISSING_EVIDENCE", `Event ${event.id} has no source evidence`, "evidence"));
     if (catalog.semanticEffects?.size) {
       let index = occurrenceEffects.get(catalog.semanticEffects);

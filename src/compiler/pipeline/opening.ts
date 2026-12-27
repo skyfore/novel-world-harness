@@ -3,7 +3,8 @@ import { Type } from "typebox";
 import { z } from "zod";
 import { idSchema, participantPresenceModeSchema, stateOperationSchema } from "../../world/model.js";
 import { buildAssertions } from "./artifacts.js";
-import { convergeCanonical, submitCanonical } from "./canon.js";
+import { convergeCanonical } from "./canon.js";
+import { scopeSubmitter } from "./repair-guard.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
 import { extentSelectorSchema, spanSelectorSchema, ScopeText, windowUnits } from "./text.js";
 import { pipelineTool, T } from "./tooling.js";
@@ -47,7 +48,7 @@ export function openingTools(ctx: StageContext, scope: ScopePlan) {
       }) ?? [];
       const assertions = buildAssertions(ctx, scope.id, text, "initial-world", payload, input.evidence, []);
       if (support.length) assertions.push(...buildAssertions(ctx, scope.id, text, "initial-world", payload, [], support));
-      await submitCanonical(ctx, scope.id, "initial-world", payload, "pipeline-opening", assertions);
+      await scopeSubmitter(ctx, scope.id, view.bundle)("initial-world", payload, "pipeline-opening", assertions);
       return { convergenceIssues: await convergeCanonical(ctx) };
     },
   })];

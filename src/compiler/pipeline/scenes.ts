@@ -10,7 +10,8 @@ import type { EventMention } from "../annotations.js";
 import { EVENT_RESOLUTION_ONTOLOGY_VERSION, EventResolutionStore, eventResolutionSchema, type EventResolution } from "../event-resolution.js";
 import type { ByteRange } from "../world-completeness.js";
 import { artifactTools } from "./artifacts.js";
-import { convergeCanonical, submitCanonical } from "./canon.js";
+import { convergeCanonical } from "./canon.js";
+import { scopeSubmitter } from "./repair-guard.js";
 import { identityTools } from "./identity.js";
 import { observationTools } from "./observation.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
@@ -85,7 +86,7 @@ function eventResolution(ctx: StageContext, scopeId: string, mentionIds: string[
  * and validated together, so both sides are resubmitted before one convergence.
  * `pending` are events proposed in this call and not yet committed.
  */
-async function submitLinkedScene(ctx: StageContext, scope: ScopePlan, view: PipelineView, scene: SceneOccurrence, pending: readonly CanonicalEvent[] = []): Promise<void> {
+async function submitLinkedScene(ctx: StageContext, scope: ScopePlan, view: PipelineView, scene: SceneOccurrence, pending: readonly CanonicalEvent[] = [], submit = scopeSubmitter(ctx, scope.id, view.bundle)): Promise<void> {
   const ids = new Set(eventsInScope(view, scope.range));
   for (const event of pending) ids.delete(event.id);
   const committed = view.bundle.canonical.events.filter(event => ids.has(event.id));
@@ -93,10 +94,10 @@ async function submitLinkedScene(ctx: StageContext, scope: ScopePlan, view: Pipe
     .sort((a, b) => a.start - b.start).map(({ event }) => event);
   const present = new Set(scene.presentActorIds);
   for (const event of all) for (const presence of event.participantPresence ?? []) if (presence.mode === "physical") present.add(presence.entityId);
-  await submitCanonical(ctx, scope.id, "scene-occurrence", { ...scene, eventIds: all.map((event) => event.id), presentActorIds: [...present] } satisfies SceneOccurrence);
+  await submit("scene-occurrence", { ...scene, eventIds: all.map((event) => event.id), presentActorIds: [...present] } satisfies SceneOccurrence);
   for (const event of committed) {
     if (event.sceneOccurrenceIds?.includes(scene.id)) continue;
-    await submitCanonical(ctx, scope.id, "canonical-event", { ...event, sceneOccurrenceIds: [...(event.sceneOccurrenceIds ?? []), scene.id] } satisfies CanonicalEvent);
+    await submit("canonical-event", { ...event, sceneOccurrenceIds: [...(event.sceneOccurrenceIds ?? []), scene.id] } satisfies CanonicalEvent);
   }
 }
 
@@ -184,6 +185,7 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
         const entities = new Map(view.bundle.canonical.entities.map((entity) => [entity.id, entity]));
         const scene = view.bundle.canonical.sceneOccurrences.find((item) => item.id === sceneIdFor(segmentId));
         const proposed: CanonicalEvent[] = [];
+        const submit = scopeSubmitter(ctx, scope.id, view.bundle);
         const bindings = boundEvents(view);
         const effects = effectsByEvent(view.bundle.canonical.semanticEffects ?? []);
         const resolvedEntity = new Map(view.bundle.compilerSnapshot.entityResolutions.filter((res) => ["resolved", "new-entity"].includes(res.status) && res.entityId).map((res) => [res.mentionId, res.entityId!]));
@@ -223,7 +225,7 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
             }
             if (add.length) updates.push({ ...mention, participantMentionIds: [...mention.participantMentionIds, ...add] });
           }
-          await submitCanonical(ctx, scope.id, "canonical-event", event);
+          await submit("canonical-event", event);
           for (const update of updates) await writer.commit(update);
           await writeEventResolutions(ctx, scope.id, [trace]);
           for (const id of item.mentions) bindings.set(id, event.id);
@@ -231,12 +233,12 @@ export function sceneTools(ctx: StageContext, scope: ScopePlan) {
           for (const participant of item.participants) {
             const participation: EventParticipation = { id: `part-${item.id}-${participant.entity}-${participant.role}`, eventId: item.id, entityId: participant.entity, role: participant.role,
               ...(entities.get(participant.entity)?.kind === "character" ? { presence: participant.presence ?? "physical" } : {}), confidence: 0.85, evidence };
-            await submitCanonical(ctx, scope.id, "event-participation", participation);
+            await submit("event-participation", participation);
           }
           if (item.noChange) await ctx.store.recordDispositions([{ measureId: "events.effectful", subject: `event:${item.id}`, verdict: "no-change", rationale: item.noChange, scopeId: scope.id }]);
           return item.id;
         });
-        if (scene && proposed.length) await submitLinkedScene(ctx, scope, view, scene, proposed);
+        if (scene && proposed.length) await submitLinkedScene(ctx, scope, view, scene, proposed, submit);
         const issues = result.applied.length ? await convergeCanonical(ctx) : [];
         return { proposed: result.applied, failed: result.failed, convergenceIssues: issues };
       },

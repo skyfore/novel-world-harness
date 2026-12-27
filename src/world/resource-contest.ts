@@ -34,6 +34,9 @@ export function occurrenceMeaningIssues(event: CanonicalEvent, entities: Readonl
         && op.field === bids && op.member === rule.resourceId))
     || attempt.storyTime.kind !== "relative" || attempt.storyTime.anchorEventId !== trigger.id || attempt.storyTime.relation !== "during"
     || event.storyTime.kind !== "relative" || event.storyTime.anchorEventId !== attempt.id || event.storyTime.relation !== "after"
+    || Object.values(rule.relativeMentions ?? {}).some(({ evidence }) => evidence.strength !== "explicit"
+      || !event.evidence.some(r => r.strength === "explicit" && r.span.sourceId === evidence.span.sourceId
+        && r.span.startByte! <= evidence.span.startByte! && r.span.endByte! >= evidence.span.endByte!))
     || Object.values(rule.relativeRoles ?? {}).some(id => entities.get(id)?.kind !== "character"
       || !event.participants.includes(id) || attempt.participants.includes(id))
     || [attempt, event].some(e => e.observedOutcome.operations.some(op => "field" in op && op.entityId === rule.resourceId
@@ -178,6 +181,9 @@ export async function resolveResourceContest(engine: WorldEngine, input: Resourc
   const reasons = retry.report.errors.map(issue => issue.code);
   if (retry.report.accepted || !reasons.includes("RESOURCE_ALREADY_APPROVED")) throw new Error("RESOURCE_REASSESSMENT_FAILED");
   return { status: "approved" as const, recipient, eventHash: accepted.eventHash, head: accepted.newHead,
-    roles: rule.relativeRoles ? { [rule.relativeRoles.higher]: recipient, [rule.relativeRoles.other]: other } : {},
+    roles: {
+      ...(rule.relativeRoles ? { [rule.relativeRoles.higher]: recipient, [rule.relativeRoles.other]: other } : {}),
+      ...(rule.relativeMentions ? { [rule.relativeMentions.higher.mentionId]: recipient, [rule.relativeMentions.other.mentionId]: other } : {}),
+    },
     reassessment: { actorId: other, head: retry.previousHead, reasons } };
 }

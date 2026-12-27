@@ -3,6 +3,7 @@ import { z } from "zod";
 import { contentHash } from "../../world/canonical.js";
 import { observationWindows } from "./observation.js";
 import { gateOf, type ScopePlan, type StageContext, type StageDefinition } from "./runner.js";
+import { dependencyKinds } from "../life-dependencies.js";
 import { dependencyAspect, dependencyKind, type LifeReview } from "./store.js";
 import { ScopeText, spanSelectorSchema, windowUnits } from "./text.js";
 import { pipelineTool, T } from "./tooling.js";
@@ -37,6 +38,7 @@ export const lifeStage: StageDefinition = {
       "Follow daily work, changes of custody, unpaid costs, absent providers, return journeys, information delays, promises, repeated chances, instruction and inherited practices. Include unnamed people.",
       "For each dependency record the exact words at its origin and who must next act, pay, wait or notice a failure. Preserve different hearers and uncertain explanations separately. Never infer recurrence from one draw or a negative fact from a missing record.",
       "Set aspect when the words specifically describe stock, requirement, capacity, commitment, a negated journey, intention, trigger or attempt. Use separate citations for a condition and its outcome. Omit aspect for an ordinary realized dependency.",
+      "Use these aspect-to-kind pairs: " + JSON.stringify(dependencyKinds) + ". Use report/trigger for direct observation, report/intention for a planned warning, opportunity/requirement for conditional priority and duty/requirement for reassessment.",
       "A stated journey or transfer requires actual movement or a change of custody. Preserve denials, attempts and plans in the review and record any stated consequences separately. Do not demand a completed transition for them. Cite only the words for this dependency.",
       "Review in both directions. For each result ask what work made it possible. For each departure or commitment look for an arrival, receipt or unresolved obligation. Give a reason if none are present.",
       "Submit one record_life_review then finish_scope. These observations are audit leads and do not establish world truth.",
@@ -57,6 +59,9 @@ export const lifeStage: StageDefinition = {
         const view = ctx.sourceView!;
         const text = new ScopeText(ctx.sourceId, view.bytes, windowUnits(view.structure, view.bytes, scope.range));
         const findings = args.findings.map(({ at, ...finding }) => {
+          if (finding.aspect && !dependencyKinds[finding.aspect].includes(finding.kind)) {
+            throw new Error(`Unsupported ${finding.aspect} reading. Choose kind ${dependencyKinds[finding.aspect].join(" or ")} or correct the aspect.`);
+          }
           if (!text.unit(at.unit).narrative) throw new Error("A heading or a reprint cannot establish a separate occurrence.");
           return { ...finding, evidence: text.evidence(text.span(at)) };
         });

@@ -1,4 +1,5 @@
-import { lifeStage } from "./life.js";
+import { lifeStage, reconcileLife } from "./life.js";
+import { boundContestMentions } from "../contest-references.js";
 import type { SourceDocument } from "../../storage/workspace-store.js";
 import type { StageAgent } from "./agent.js";
 import { censusStage } from "./census.js";
@@ -22,7 +23,7 @@ import { worldStage } from "./world.js";
  * source → life → census → observation → identity → scenes → world → roster → opening → closure
  * then archive / admit and the certification track, driven by compile-novel.
  */
-export const PIPELINE_VERSION = 63 as const;
+export const PIPELINE_VERSION = 64 as const;
 export const PIPELINE_STAGE_ORDER = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"] as const satisfies readonly PipelineModelStage[];
 
 export const STAGE_DEFINITIONS: Record<PipelineModelStage, StageDefinition> = {
@@ -67,19 +68,71 @@ export async function runPipelineStage(options: PipelineOptions, stage: Pipeline
   return runStage(STAGE_DEFINITIONS[stage], ctx, scopeIds ? { scopeIds } : {});
 }
 
+/** A held scope cannot spend more model calls. Only close repaired, still
+ * identifiable subjects whose original stage gate now passes in full. */
+async function recheckRepairs(ctx: StageContext, view: PipelineView) {
+  const held = view.receipts.filter(r => r.status === "held" && r.range.endByte <= ctx.limit && r.gate && !r.gate.passed
+    && (r.stage === "identity" || r.stage === "gaps"));
+  if (!held.length) return new Set<string>();
+  const reviews = (await ctx.store.lifeReviews(ctx.limit)).filter(r => r.sourceId === view.source.id && r.sourceHash === view.source.contentSha256);
+  const readings = reconcileLife(reviews, view.bundle.canonical);
+  const linked = new Set(readings.filter(r => r.status === "linked").map(({ finding: f }) =>
+    `life-${f.kind}-${f.evidence.span.startByte}-${f.evidence.span.endByte}`));
+  const conditional = new Set(boundContestMentions(view.bundle, view.bytes.subarray(0, ctx.limit)));
+  const references = view.bundle.compilerSnapshot.annotations.flatMap(m =>
+    m.annotationType === "entity-mention" && conditional.has(m.id) ? [m.anchor] : []);
+  const repaired = new Set<string>();
+  for (const receipt of held) {
+    ctx.signal?.throwIfAborted();
+    const bound = references.some(a => a.startByte >= receipt.range.startByte && a.endByte <= receipt.range.endByte);
+    const targets = receipt.items.filter(k => !k.startsWith("segment:"));
+    const failed = receipt.gate!.checks.filter(t => !t.passed);
+    if (!failed.length) continue;
+    if (receipt.stage === "identity") {
+      if (!bound || targets.length || failed.some(t => t.id !== "identity.mentions-resolved")) continue;
+    } else {
+      const replay = targets.length === 1 && targets[0]!.startsWith("replay@");
+      if (!targets.length || failed.some(t => t.id !== (replay ? "gaps.execution" : "gaps.target-closed"))) continue;
+      if (replay) {
+        if (!view.bundle.canonical.events.some(e => targets[0] === "replay@" + e.id)) continue;
+      } else if (!targets.every(key => linked.has(key) || key === "mentions@" + receipt.range.startByte && bound)) continue;
+    }
+    const definition = receipt.stage === "identity" ? identityStage : gapsStage;
+    const gate = await definition.gate(ctx, view, { ...receipt, title: "Recheck repaired dependencies" });
+    if (!gate.passed || !gate.checks.length || (receipt.releases?.length ?? 0) >= 64) continue;
+    const at = new Date().toISOString();
+    const release = { at, attempts: receipt.attempts, priorGate: receipt.gate, priorError: receipt.error,
+      note: "Deterministic dependency repair. Original stage gate passed without a model retry." };
+    await ctx.store.writeReceipt({ ...receipt, status: "completed", attempts: 0, gate, finishedAt: at, error: undefined,
+      releases: [...(receipt.releases ?? []), release] });
+    repaired.add(receipt.id);
+    ctx.report(`Rechecked ${receipt.id}: original gate passed.`);
+  }
+  return repaired;
+}
+
 async function gapRound(ctx: StageContext, replayBaseline?: StageContext["replayBaseline"]) {
   const repair = async (view: PipelineView) => {
     ctx.signal?.throwIfAborted();
-    for (const issue of await repairExecution(ctx, view)) ctx.report("Execution repair: " + issue);
+    const issues = await repairExecution(ctx, view);
+    for (const issue of issues) ctx.report("Execution repair: " + issue);
+    if (!issues.length && view.receipts.some(r => r.status === "held")) return recheckRepairs(ctx, await loadPipelineView(ctx.root, ctx.sourceId));
+    return new Set<string>();
   };
   const before = await loadPipelineView(ctx.root, ctx.sourceId);
   const replay = inspectCanonicalReplay(before.bundle);
   replayBaseline ??= replay;
-  await repair(before);
+  const checked = await repair(before);
   const summary = await runStage(gapsStage, { ...ctx, replayBaseline });
+  for (const r of before.receipts) {
+    if (r.stage === "gaps" && checked.has(r.id) && !summary.completed.includes(r.id)
+      && !summary.held.includes(r.id) && !summary.skipped.includes(r.id)) summary.completed.push(r.id);
+  }
   // Even a held scope can have committed a new effect. Check the actual
   // resulting prefix, including the final round where there was no progress.
-  await repair(await loadPipelineView(ctx.root, ctx.sourceId));
+  const answered = await repair(await loadPipelineView(ctx.root, ctx.sourceId));
+  summary.completed.push(...summary.held.filter(id => answered.has(id)));
+  summary.held = summary.held.filter(id => !answered.has(id));
   const after = await loadPipelineView(ctx.root, ctx.sourceId);
   const current = inspectCanonicalReplay(after.bundle);
   ctx.report(`Canonical replay before/after repairs: ${replay.limitIndex}/${before.bundle.canonical.events.length} → ${current.limitIndex}/${after.bundle.canonical.events.length}` +

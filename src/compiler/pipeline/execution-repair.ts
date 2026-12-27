@@ -3,7 +3,7 @@ import { contentHash } from "../../world/canonical.js";
 import type { CharacterGoal } from "../../world/actors.js";
 import type { EventExecution } from "../../world/event-execution.js";
 import type { CanonicalEvent, Entity, EventParticipation, StateOperation } from "../../world/model.js";
-import { effectsByEvent, type SemanticEffect } from "../../world/semantic-effect.js";
+import { effectsByEvent, observedStock, type SemanticEffect } from "../../world/semantic-effect.js";
 import { BID_RESOURCE, occurrenceMeaningIssues } from "../../world/resource-contest.js";
 import { directedStateChange, sharedPassage } from "../../world/semantic-state.js";
 import { EvidenceAssertionStore } from "../evidence-assertions.js";
@@ -11,6 +11,8 @@ import type { CompilerProposalKind } from "../proposals.js";
 import { convergeCanonical, submitCanonical } from "./canon.js";
 import { PRIORITIZE_DESTINATION } from "./domain-modules.js";
 import { openingResourceRequests } from "./opening-resources.js";
+import { sharedRouteChoices } from "./shared-plans.js";
+import { contestRepairs } from "./contest-repair.js";
 import { verifiedPassage } from "./text.js";
 import type { StageContext } from "./runner.js";
 import type { PipelineView } from "./view.js";
@@ -44,15 +46,15 @@ export function handoffOperations(event: CanonicalEvent, roles: readonly EventPa
   return additions;
 }
 
-function mechanism(event: CanonicalEvent, actorId: string, statement: string) {
+function mechanism(event: CanonicalEvent, actorId: string, statement: string, transfer: boolean) {
   const key = contentHash([event.id, event.evidence, event.observedOutcome]).slice(0, 24);
   const stateEffects: ActionStateEffectTemplate[] = [];
   for (const op of event.observedOutcome.operations) {
-    if (op.op !== "set" && op.op !== "add-member") return;
+    if (op.op !== "set" && op.op !== "add-member" && !(transfer && op.op === "remove-member")) return;
     const entity = op.entityId === actorId ? { kind: "role" as const, roleId: "actor" } : { kind: "entity" as const, entityId: op.entityId };
     stateEffects.push(op.op === "set"
       ? { op: "set", entity, field: op.field, value: { source: "literal", value: op.value }, required: true }
-      : { op: "add-member", entity, field: op.field, member: { kind: "entity", entityId: op.member }, required: true });
+      : { op: op.op, entity, field: op.field, member: { kind: "entity", entityId: op.member }, required: true });
   }
   // Private execution of one occurrence. Never disclose an observed result as a general player ability.
   const schema: ActionSchema = {
@@ -89,8 +91,13 @@ export function executionRepairs(c: Canon, bytes: Uint8Array) {
     if (!handoff.length && !pending?.length) continue;
     const passages = original.evidence.map(ref => verifiedPassage(bytes, ref));
     if (!passages.length || !passages.every(Boolean)) continue;
-    if (handoff.length) {
-      events.push({ ...original, observedOutcome: { version: 1, operations: [...original.observedOutcome.operations, ...handoff] } });
+    const ops = [...original.observedOutcome.operations, ...handoff];
+    if (handoff.length) events.push({ ...original, observedOutcome: { version: 1, operations: ops } });
+    const [stock] = pending ?? [];
+    if (pending?.length === 1 && stock?.kind === "state-change" && stock.lowering.status === "unmapped"
+      && stock.lowering.reason === "missing-execution" && stock.evidence.every(ref => verifiedPassage(bytes, ref))
+      && observedStock(stock, original, catalog, roles)) {
+      mapped.push({ ...stock, lowering: { status: "observed-stock" } });
       continue;
     }
     const agents = roles.filter(p => p.role === "agent" && p.presence === "physical");
@@ -98,7 +105,9 @@ export function executionRepairs(c: Canon, bytes: Uint8Array) {
     const actorId = agents[0]!.entityId;
     const statement = passages.length === 1 && passages[0];
     if (!statement || statement.length > 500 || catalog.entities.get(actorId)?.kind !== "character" || !original.participants.includes(actorId)) continue;
-    const ops = [...original.observedOutcome.operations];
+    const custody = ops.filter(op => op.op === "set" && op.field === "artifact.custodian");
+    const pair = custody.length === 1 ? handoffOperations({ ...original, observedOutcome: { version: 1, operations: custody } }, roles, catalog.entities) : [];
+    const transfer = ops.length === 3 && pair.length === 2 && pair.every(change => ops.some(op => contentHash(change) === contentHash(op)));
     const projected = new Set<string>();
     const supported = pending.every(effect => {
       if (effect.kind !== "state-change" || effect.lowering.status !== "unmapped" || !sharedPassage(effect.evidence, original.evidence)
@@ -109,6 +118,9 @@ export function executionRepairs(c: Canon, bytes: Uint8Array) {
       if (op && entityId === actorId) projected.add(effect.id);
       else if (field === "artifact.operatingState" && (value === "started" || value === "stopped")
         && roles.some(p => p.entityId === entityId && p.role === "patient") && catalog.entities.get(entityId)?.kind === "artifact") {
+        op = { op: "set", entityId, field, value };
+      } else if (transfer && field === "artifact.custodian" && effect.lowering.reason === "missing-execution"
+        && custody.some(x => x.op === "set" && x.entityId === entityId && x.value === value)) {
         op = { op: "set", entityId, field, value };
       } else if (field === "character.plan" && entityId === actorId && typeof value === "string"
         && original.observedOutcome.operations.some(x => x.op === "set" && x.entityId === entityId && x.field === field && x.value === value)) {
@@ -122,9 +134,9 @@ export function executionRepairs(c: Canon, bytes: Uint8Array) {
     });
     if (!supported) continue;
     const event = { ...original, observedOutcome: { version: 1 as const, operations: ops } };
-    const execution = mechanism(event, actorId, statement);
+    const execution = mechanism(event, actorId, statement, transfer);
     if (!execution) continue;
-    if (ops.length !== original.observedOutcome.operations.length) events.push(event);
+    if (!handoff.length && ops.length !== original.observedOutcome.operations.length) events.push(event);
     actions.push(execution.schema);
     bindings.push(execution.binding);
     for (const effect of pending) if (effect.kind === "state-change") {
@@ -263,13 +275,24 @@ export function contestGoals(c: Canon, bytes: Uint8Array): CharacterGoal[] {
           && !g.completion?.length && !g.actionPatterns?.length && action && !action.proposedDelta.operations.length
           && Object.keys(action).every(key => ["participants", "title", "proposedDelta", "preconditions"].includes(key));
       });
-      if (candidates.length !== 1) continue;
-      const goal = candidates[0]!, original = goal.candidateAction!;
+      if (candidates.length > 1) continue;
+      let goal = candidates.at(0);
+      if (!goal && c.eventParticipations.some(p => p.eventId === attempt.id && p.entityId === id && p.role === "agent" && p.presence === "physical")
+        && c.eventParticipations.some(p => p.eventId === attempt.id && p.entityId === resource && p.role === "theme")) {
+        const key = "bid-" + contentHash([attempt.id, id, resource]).slice(0, 24);
+        if (!c.goals.some(g => g.id === key || g.actorId === id && g.targetIds?.includes(resource) && sharedPassage(g.evidence, attempt.evidence))) {
+          const name = entities.get(resource)!.canonicalName;
+          const description = /\p{Script=Han}/u.test(name) ? "争取使用" + name : "Bid for " + name;
+          goal = { id: key, actorId: id, description, priority: 1, requiresKnowledge: [], targetIds: [resource],
+            activation: { afterCanonicalEventIds: [], preconditions: [] }, evidence: attempt.evidence };
+        }
+      }
+      if (!goal) continue;
       const need = { op: "entity-in" as const, entityId: id, field: "character.resourceNeeds", member: resource };
       const bid = { op: "add-member" as const, entityId: id, field: "character.resourceBids", member: resource };
       result.push({ ...goal, activation: { ...goal.activation!, storyWindow: trigger.storyTime },
         completion: [{ ...bid, op: "entity-in" }], candidateAction: {
-          title: attempt.title, participants: [id, resource], preconditions: [...original.preconditions, need],
+          title: goal.candidateAction?.title ?? goal.description, participants: [id, resource], preconditions: [...(goal.candidateAction?.preconditions ?? []), need],
           action: { lane: "schema-bound", schemaId: BID_RESOURCE, parameters: {}, roleBindings: [
             { roleId: "bidder", entityIds: [id] }, { roleId: "item", entityIds: [resource] },
           ] }, proposedDelta: { version: 1, operations: [bid] },
@@ -281,11 +304,15 @@ export function contestGoals(c: Canon, bytes: Uint8Array): CharacterGoal[] {
 
 /** Apply only through the usual source-scoped proposal, evidence and convergence checks. */
 export async function repairExecution(ctx: StageContext, view: PipelineView) {
-  const c = view.bundle.canonical, bytes = view.bytes.subarray(0, ctx.limit);
+  const original = view.bundle.canonical, bytes = view.bytes.subarray(0, ctx.limit);
+  const contest = contestRepairs(view, bytes, await ctx.store.lifeReviews(ctx.limit));
+  const c = { ...original, events: [...byId([...original.events, ...contest.prerequisites, ...contest.events]).values()] };
   const opening = openingResourceRequests(c, bytes);
   const repairs = executionRepairs(c, bytes);
   const transitions = planTransitions(c, repairs.events);
-  const support = [...anchoredSupportGoals(c, repairs.events), ...destinationChoices(c, bytes), ...contestGoals(c, bytes)];
+  const routes = sharedRouteChoices(c, bytes);
+  const choices = destinationChoices({ ...c, events: [...byId([...c.events, ...routes.events]).values()], goals: [...c.goals, ...routes.goals] }, bytes);
+  const support = [...anchoredSupportGoals(c, repairs.events), ...choices, ...contestGoals(c, bytes)];
   const evidence = new EvidenceAssertionStore(ctx.root);
   const scope = "mechanisms-" + ctx.sourceId;
   const submit = async (kind: CompilerProposalKind, payload: { id: string } | Canon["initialWorld"], original?: unknown) => {
@@ -295,16 +322,27 @@ export async function repairExecution(ctx: StageContext, view: PipelineView) {
     if (prior && prior.artifactHash !== contentHash(original)) throw new Error("Stale evidence for " + kind + "/" + id);
     await submitCanonical({ ...ctx, generatedBy: {} }, scope, kind, payload, "pipeline-mechanisms", prior?.assertions);
   };
+  // An adjudication is validated against the committed attempt. Repair this
+  // prerequisite before proposing any scene links or conditional references.
+  const events = byId(original.events), effects = byId(c.semanticEffects ?? []), goals = byId(c.goals), scenes = byId(c.sceneOccurrences);
+  if (contest.prerequisites.length) {
+    for (const attempt of contest.prerequisites) {
+      await submit("canonical-event", attempt, events.get(attempt.id));
+      events.set(attempt.id, attempt);
+    }
+    const issues = await convergeCanonical(ctx);
+    if (issues.length) return issues;
+  }
   if (opening.goals.length || support.some(g => g.candidateAction?.action?.lane === "schema-bound")) await installDomainModules(ctx);
   if (opening.additions.length) await submit("initial-world", { ...c.initialWorld,
     delta: { version: 1, operations: [...c.initialWorld.delta.operations, ...opening.additions] } }, c.initialWorld);
   for (const goal of [...opening.goals, ...transitions]) await submit("character-goal", goal);
-  const events = byId(c.events), effects = byId(c.semanticEffects ?? []), goals = byId(c.goals);
+  for (const scene of contest.scenes) await submit("scene-occurrence", scene, scenes.get(scene.id));
   for (const goal of support) await submit("character-goal", goal, goals.get(goal.id));
-  for (const event of repairs.events) await submit("canonical-event", event, events.get(event.id));
+  for (const event of byId([...contest.events, ...routes.events, ...repairs.events]).values()) await submit("canonical-event", event, events.get(event.id));
   for (const schema of repairs.actions) await submit("action-schema", schema);
   for (const binding of repairs.bindings) await submit("event-execution", binding);
   for (const effect of repairs.mapped) await submit("semantic-effect", effect, effects.get(effect.id));
-  if (!opening.goals.length && !transitions.length && !support.length && !repairs.events.length && !repairs.bindings.length) return [];
+  if (!opening.goals.length && !transitions.length && !support.length && !contest.events.length && !repairs.events.length && !repairs.bindings.length && !repairs.mapped.length) return [];
   return convergeCanonical(ctx);
 }

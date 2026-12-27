@@ -1,11 +1,45 @@
 import type { EvidenceRef, ValidationIssue } from "../world/model.js";
 import type { LifeReview } from "./pipeline/store.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
+import { occurrenceMeaningIssues } from "../world/resource-contest.js";
 
 type Finding = LifeReview["findings"][number];
 type Link = { kind: Finding["kind"]; sourceId: string; id: string; startByte: number; endByte: number; requireDirectCitation: boolean };
 
 type Canon = PreparedNovelBundle["canonical"];
+
+/** A reading is a question, not proof. Keep legacy classifications intact and
+ * use the same set of supported combinations when collecting new readings. */
+export const dependencyKinds: Record<NonNullable<Finding["aspect"]>, readonly Finding["kind"][]> = {
+  stock: ["opportunity", "transfer"], capacity: ["opportunity", "practice"], requirement: ["livelihood", "opportunity", "duty"],
+  negated: ["journey"], commitment: ["duty"], intention: ["duty", "report"],
+  trigger: ["expectation", "opportunity", "report"], attempt: ["opportunity", "transfer"],
+};
+
+/** A gap tool can add evidence and mechanisms, but cannot rewrite the blind reading. */
+export function dependencySupport(f: Pick<Finding, "kind" | "aspect">) {
+  const aspect = f.aspect;
+  if (!aspect) return { instruction: "Require a typed effect or obligation at the citation." };
+  const kinds = dependencyKinds[aspect];
+  if (!kinds.includes(f.kind)) {
+    const reviewOnly = "Review the unsupported classification " + f.kind + "/" + aspect
+      + " in the independent reading. Supported kinds for this aspect are " + kinds.join(", ") + ".";
+    return { instruction: reviewOnly, reviewOnly };
+  }
+  const support: Record<typeof aspect, string> = {
+    stock: "Require a quantity for the item or its mapped handoff with an invariant earlier count.",
+    capacity: "Require the device limit of this item. Stock alone does not prove capacity.",
+    requirement: f.kind === "livelihood" ? "Require each user's cited goal and need for the instrument."
+      : "Require an open contest with a conditional priority role and an obligation for any required reassessment.",
+    negated: "Bind the agent and denied destination without relocation.",
+    commitment: "Bind a plan to its goal, or a return due to a matching obligation.",
+    intention: "Require a cited plan with a corresponding goal or mapped intention. Do not execute the planned act.",
+    trigger: f.kind === "report" ? "Bind the witness, personal experience gate and causal change of trust."
+      : "Require an explicit necessary enabling relation to a temporally anchored event.",
+    attempt: "Bind both physical bidders to their own bids and an open adjudication. Preserve custody.",
+  };
+  return { instruction: support[aspect] };
+}
 
 /** A reading may describe a limit, a condition or an attempted action.
  * Look for independent typed support at the same quoted words. A tag
@@ -14,6 +48,9 @@ function qualifiedLinks(c: Canon, findings: readonly Finding[]) {
   const links = new Map<Finding, Set<string>>();
   if (!findings.length) return links;
   const events = new Map(c.events.map(e => [e.id, e]));
+  const entities = new Map(c.entities.map(e => [e.id, e]));
+  const contests = c.events.filter(e => e.resourceContest && !occurrenceMeaningIssues(e, entities, events).length);
+  const obligations = c.normTemplates.filter(n => n.status === "supported" && n.modality === "obligation");
   const intervals = c.events.flatMap(event => event.evidence.flatMap(({ span, strength }) =>
     strength === "explicit" && span.startByte !== undefined && span.endByte !== undefined
       ? [{ event, start: span.startByte, end: span.endByte, source: span.sourceId }] : [])).sort((a, b) => a.start - b.start);
@@ -23,8 +60,7 @@ function qualifiedLinks(c: Canon, findings: readonly Finding[]) {
     list.push(p);
     byEvent.set(p.eventId, list);
   }
-  const covers = (refs: readonly EvidenceRef[], f: Finding) => {
-    const span = f.evidence.span;
+  const covers = (refs: readonly EvidenceRef[], { evidence: { span } }: Pick<Finding, "evidence">) => {
     return refs.some(r => r.strength === "explicit" && r.span.sourceId === span.sourceId
       && r.span.startByte! <= span.startByte! && r.span.endByte! >= span.endByte!);
   };
@@ -34,7 +70,7 @@ function qualifiedLinks(c: Canon, findings: readonly Finding[]) {
     const ids = new Set<string>();
     links.set(f, ids);
     const { sourceId, startByte, endByte } = f.evidence.span;
-    if (f.evidence.strength !== "explicit" || startByte === undefined || endByte === undefined || endByte <= startByte) continue;
+    if (!dependencyKinds[f.aspect].includes(f.kind) || f.evidence.strength !== "explicit" || startByte === undefined || endByte === undefined || endByte <= startByte) continue;
     while (cursor < intervals.length && intervals[cursor]!.start <= startByte) active.push(intervals[cursor++]!);
     active = active.filter(item => item.end > startByte);
     for (const { event: e, end, source } of active) {
@@ -45,15 +81,35 @@ function qualifiedLinks(c: Canon, findings: readonly Finding[]) {
       const ops = e.observedOutcome.operations;
       const opening = c.initialWorld && covers(c.initialWorld.evidence, f) ? c.initialWorld.delta.operations : [];
       switch (f.aspect) {
-        case "stock":
-          if (f.kind === "opportunity" && ops.some(op => op.op === "set" && op.field === "artifact.quantity"
+        case "stock": {
+          if (ops.some(op => op.op === "set" && op.field === "artifact.quantity"
             && typeof op.value === "number" && role(op.entityId, "theme"))) ids.add(e.id);
+          // A later handoff may qualify the same unique item without changing
+          // its quantity. Require both the cited handoff and an invariant count.
+          if (f.kind === "transfer") for (const op of ops) {
+            if (op.op !== "set" || op.field !== "artifact.custodian" || !role(op.entityId, "theme")
+              || !c.semanticEffects?.some(s => s.kind === "state-change" && s.canonicalEventId === e.id && s.lowering.status === "mapped"
+                && s.args.field === op.field && s.args.value === op.value && s.subjectEntityId === op.entityId && covers(s.evidence, f))) continue;
+            const stock = c.events.filter(a => a.observedOutcome.operations.some(o => "field" in o && o.entityId === op.entityId && o.field === "artifact.quantity"));
+            if (stock.length === 1 && stock[0]!.evidence.some(r => r.strength === "explicit" && r.span.sourceId === source && r.span.endByte! <= startByte)
+              && stock[0]!.observedOutcome.operations.some(o => o.op === "set" && o.entityId === op.entityId && o.field === "artifact.quantity" && o.value === 1)
+              && c.eventRelations.some(r => r.type === "enables" && r.toEventId === e.id && r.operationality === "necessary"
+                && covers(r.evidence, f) && events.get(r.fromEventId)?.participants.includes(op.entityId))) ids.add(e.id);
+          }
           break;
+        }
         case "capacity":
-          if (f.kind === "opportunity" && [...opening, ...ops].some(op => op.op === "set" && op.field === "artifact.deviceLimit"
+          if ([...opening, ...ops].some(op => op.op === "set" && op.field === "artifact.deviceLimit"
             && typeof op.value === "number" && role(op.entityId, "theme") && e.participants.length === 1)) ids.add(e.id);
           break;
         case "requirement": {
+          const pair = e.resourceContest?.relativeMentions;
+          if (pair && contests.includes(e)) {
+            if (f.kind === "opportunity" && covers([pair.higher.evidence], f)) ids.add(e.id);
+            if (f.kind === "duty" && covers([f.evidence], pair.other)
+              && obligations.some(n => covers(n.evidence, f) && n.appliesWhen.some(p => p.op === "story-time-at-or-after"
+                && p.time.kind === "relative" && p.time.anchorEventId === e.id && p.time.relation === "after"))) ids.add(e.id);
+          }
           const users = roles.filter(p => p.role === "experiencer");
           if (f.kind === "livelihood" && users.length && roles.some(p => p.role === "instrument" && users.every(user =>
             [...opening, ...ops].some(op => "field" in op && op.entityId === user.entityId && op.field === "character.resourceNeeds"
@@ -68,26 +124,39 @@ function qualifiedLinks(c: Canon, findings: readonly Finding[]) {
           break;
         }
         case "commitment":
+          if (ops.some(op => op.op === "add-member" && op.field === "character.returnsDue" && role(op.entityId, "agent")
+            && role(op.member, "theme") && obligations.some(n => covers(n.evidence, f) && n.appliesWhen.some(p =>
+              p.op === "entity-in" && p.entityId === op.entityId && p.field === op.field && p.member === op.member)))) ids.add(e.id);
           if (f.kind === "duty" && ops.some(op => op.op === "set" && op.field === "character.plan" && typeof op.value === "string"
             && role(op.entityId, "agent") && c.goals.some(g => g.actorId === op.entityId && g.activation?.afterCanonicalEventIds.includes(e.id)
               && covers(g.evidence, f)))) ids.add(e.id);
           break;
         case "intention":
+          if (f.kind === "report" && ops.some(op => op.op === "set" && op.field === "character.plan" && role(op.entityId, "agent")
+            && c.goals.some(g => g.actorId === op.entityId && g.activation?.afterCanonicalEventIds.includes(e.id)
+              && covers(g.evidence, f) && g.candidateAction && !g.candidateAction.proposedDelta.operations.length))) ids.add(e.id);
           if (f.kind === "duty" && ops.some(op => op.op === "set" && op.field === "character.plan" && role(op.entityId, "agent")
             && c.semanticEffects?.some(effect => effect.kind === "state-change" && effect.lowering.status === "mapped"
               && effect.canonicalEventId === e.id && effect.subjectEntityId === op.entityId && effect.args.field === op.field
               && effect.args.value === op.value && covers(effect.evidence, f)))) ids.add(e.id);
           break;
         case "trigger":
-          if (f.kind === "expectation" && c.eventRelations.some(r => {
+          // Personal observation is not delivery of a message. Bind the observer
+          // to both a personal experience gate and a resulting change of trust.
+          if (f.kind === "report" && roles.some(p => p.role === "agent" && p.presence === "physical"
+            && c.goals.some(g => g.actorId === p.entityId && g.activation?.afterExperiencedCanonicalEventIds?.includes(e.id) && covers(g.evidence, f))
+            && c.eventRelations.some(r => r.type === "causes" && r.fromEventId === e.id && covers(r.evidence, f)
+              && events.get(r.toEventId)?.observedOutcome.operations.some(o => o.op === "add-member" && o.entityId === p.entityId
+                && o.field === "character.trustLostIn" && role(o.member, "theme"))))) ids.add(e.id);
+          if (f.kind !== "report" && c.eventRelations.some(r => {
             const time = events.get(r.toEventId)?.storyTime;
             return r.fromEventId === e.id && r.type === "enables" && r.status === "explicit" && r.operationality === "necessary"
               && time?.kind === "relative" && time.anchorEventId === e.id && covers(r.evidence, f);
           })) ids.add(e.id);
           break;
         case "attempt":
-          if (f.kind === "opportunity" && !ops.some(op => "field" in op && ["artifact.custodian", "artifact.owner", "artifact.approvedRecipient"].includes(op.field))
-            && c.events.some(decision => {
+          if (!ops.some(op => "field" in op && ["artifact.custodian", "artifact.owner", "artifact.approvedRecipient"].includes(op.field))
+            && contests.some(decision => {
               const contest = decision.resourceContest;
               return contest?.attemptEventId === e.id && role(contest.resourceId, "theme") && contest.contenderIds.every(id =>
                 role(id, "agent") && ops.some(op => op.op === "add-member" && op.field === "character.resourceBids"
@@ -119,6 +188,14 @@ export function reconcileLife(reviews: readonly LifeReview[], canonical: Prepare
   for (const event of canonical.events) {
     effects(event.id, event.observedOutcome.operations, event.evidence);
     if (event.observedKnowledge?.operations.length) link("report", event.id, event.evidence);
+  }
+  const events = new Map(canonical.events.map(e => [e.id, e]));
+  for (const effect of canonical.semanticEffects ?? []) {
+    if (effect.kind === "state-change" && effect.lowering.status === "mapped" && effect.args.field === "artifact.operatingState"
+      && events.get(effect.canonicalEventId)?.observedOutcome.operations.some(op => op.op === "set"
+        && op.field === effect.args.field && op.entityId === effect.subjectEntityId && op.value === effect.args.value)) {
+      link("livelihood", effect.canonicalEventId, effect.evidence.filter(r => r.strength === "explicit"), true);
+    }
   }
   for (const item of canonical.acquisitions ?? []) link("report", item.id, item.evidence);
   for (const item of canonical.entities) link("identity", item.id, item.evidence);

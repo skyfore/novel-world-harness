@@ -1,3 +1,4 @@
+import { dependencySupport } from "../life-dependencies.js";
 import { reconcileLife } from "./life.js";
 import { inspectCanonicalReplay, openingActionChecks, withFrozenTimeline } from "../cut-admission.js";
 import crypto from "node:crypto";
@@ -33,6 +34,7 @@ export type GapItem = {
   range: ByteRange;
   describe: string;
   segmentId?: string;
+  reviewOnly?: string;
   /** Extra tool families the target needs beyond observation, identity, scenes and world. */
   opening?: boolean;
   /** Unaccounted source before a cut keeps the cut out of the admission horizon. */
@@ -200,9 +202,10 @@ async function currentItems(ctx: StageContext, view: PipelineView): Promise<GapI
     if (!home) continue;
     const segment = segments.find(annotation => annotation.anchors.some(a => a.startByte <= span.startByte! && a.endByte >= span.endByte!));
     const range = segment ? { startByte: Math.min(...segment.anchors.map(a => a.startByte)), endByte: Math.min(ctx.limit, Math.max(...segment.anchors.map(a => a.endByte))) } : home;
-    items.push({ key: "life-" + finding.kind + "-" + span.startByte + "-" + span.endByte,
+    const { instruction, reviewOnly } = dependencySupport(finding);
+    items.push({ ...(reviewOnly ? { reviewOnly } : {}), key: "life-" + finding.kind + "-" + span.startByte + "-" + span.endByte,
       range, layer: "world", ...(segment ? { segmentId: segment.id } : {}),
-      describe: `${finding.kind} at bytes ${span.startByte}-${span.endByte}: ${finding.summary} Check: ${finding.revisit}` });
+      describe: `${finding.kind}${finding.aspect ? " (" + finding.aspect + ")" : ""} at bytes ${span.startByte}-${span.endByte}: ${finding.summary} ${instruction} Check: ${finding.revisit}` });
   }
   return items;
 }
@@ -230,7 +233,7 @@ export function planGapScopes(sourceId: string, items: GapItem[], receipts: Pipe
   for (const item of unique.values()) {
     const family = item.key.startsWith(KEY_EVENT) ? "causality" : item.key.startsWith("life-") ? "life" : undefined;
     const owner = reserved.get(item.key);
-    const group = owner ?? (family ? JSON.stringify([family, item.segmentId, item.range.startByte, item.range.endByte]) : item.key);
+    const group = owner ?? (family && !item.reviewOnly ? JSON.stringify([family, item.segmentId, item.range.startByte, item.range.endByte]) : item.key);
     let batch = active.get(group);
     if (!batch || (!owner && batch.length === BATCH_SIZE)) {
       batch = [];
@@ -245,6 +248,7 @@ export function planGapScopes(sourceId: string, items: GapItem[], receipts: Pipe
     return {
       id: reserved.get(first.key) ?? scopeIdFor(sourceId, keys.length === 1 ? first.key : JSON.stringify(keys)),
       range: first.range,
+      ...(first.reviewOnly ? { reviewOnly: first.reviewOnly } : {}),
       items: [...keys, ...(first.segmentId ? [`segment:${first.segmentId}`] : []), ...(first.opening ? ["tools:opening"] : [])],
       title: `${first.layer}: ${batch.map(item => item.describe).join("\n")}`,
     };
@@ -289,7 +293,7 @@ export const gapsStage: StageDefinition = {
       `Gap repair. Target: ${scope.title}`,
       "Repair only these targets. Batch related items in one call. Use describe_artifact for the exact payload shape. Call finish_scope to check progress. If evidence or a typed mechanism is missing, explain the remaining gap and stop. Do not repeat a failed call unchanged.",
       scope.items[0]?.startsWith(KEY_EVENT) ? "Use only supported causal dependencies. Sequence alone does not establish a cause. Never invent a connection to close the gate." : "",
-      scope.items[0]?.startsWith("life-") ? "Require a typed consequence at the cited words. For actual transfers use artifact.custodian or artifact.owner, for actual journeys character.location. Cite the exact expectation for a matching goal. A plan, failed attempt or negation does not license a state change. Preserve unsupported gaps." : "",
+      scope.items[0]?.startsWith("life-") ? "The blind reading is fixed. Use the available tools to substantiate each cited consequence. Preserve established effects, bids, causal parents and evidence. Do not infer a successful outcome from a plan, attempt or denial. Stop for host review if support is absent." : "",
       ...(scope.items.some(key => key.startsWith("segment:") || key.startsWith(KEY_EVENT)) ? eventContext(view, scope, ctx.limit) : []),
       previous ? `Previous attempt failed: ${previous.checks.filter((check) => !check.passed).map((check) => `${check.id}: ${check.detail}`).join("; ")}` : "",
       "Entities:", ...view.bundle.canonical.entities.map((entity) => `${entity.id} (${entity.kind}) ${entity.canonicalName}`),
@@ -314,8 +318,10 @@ export const gapsStage: StageDefinition = {
     const execution = scope.items.find(key => key.startsWith("entry@") || key.startsWith("replay@"));
     if (execution) {
       const issues = await executionGaps(view, ctx.limit, execution);
+      const reviewed = execution.startsWith("entry@") && view.dispositions.some(d =>
+        d.measureId === "entry.opening" && d.subject === "actor:" + execution.slice("entry@".length));
       return gateOf([{ id: "gaps.execution", passed: !issues.length,
-        detail: issues.map(item => item.describe).join("\n").slice(0, 2000) || "execution verified" }]);
+        detail: issues.map(item => item.describe).join("\n").slice(0, 2000) || (reviewed ? "Review ended with a recorded absence. Admission still requires an action witness." : "execution verified") }]);
     }
     const open = new Set((await currentItems(ctx, view)).map(item => item.key));
     const targets = targetKeys(scope.items);

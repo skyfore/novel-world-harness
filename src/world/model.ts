@@ -1457,9 +1457,15 @@ export const resourceContestSchema = z.object({
   resourceId: idSchema, adjudicatorId: idSchema, triggerEventId: idSchema, attemptEventId: idSchema,
   contenderIds: z.tuple([idSchema, idSchema]),
   relativeRoles: z.object({ higher: idSchema, other: idSchema }).strict().optional(),
+  /** Conditional references, never character IDs or a predetermined winner. */
+  relativeMentions: z.object({
+    higher: z.object({ mentionId: idSchema, evidence: evidenceRefSchema }).strict(),
+    other: z.object({ mentionId: idSchema, evidence: evidenceRefSchema }).strict(),
+  }).strict().optional(),
   allocation: z.literal("unique-higher-priority"),
 }).strict().superRefine((rule, ctx) => {
-  const ids = [rule.resourceId, rule.adjudicatorId, ...rule.contenderIds, ...Object.values(rule.relativeRoles ?? {})];
+  const ids = [rule.resourceId, rule.adjudicatorId, ...rule.contenderIds, ...Object.values(rule.relativeRoles ?? {}),
+    ...Object.values(rule.relativeMentions ?? {}).map(role => role.mentionId)];
   if (new Set(ids).size !== ids.length || rule.triggerEventId === rule.attemptEventId) {
     ctx.addIssue({ code: "custom", message: "Resource, adjudicator, contenders, relative roles and event anchors must be distinct." });
   }

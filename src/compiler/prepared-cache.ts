@@ -1765,7 +1765,8 @@ async function assertPreparedWorldRuleEvidence(
   }
 }
 
-function assertSelfContainedBaseline(bundle: PreparedNovelBundle, canonicalStore: CanonicalModelStore): void {
+/** The same source-local catalog is used for repair previews and cache admission. */
+export function baselineCatalog(bundle: PreparedNovelBundle) {
   const catalog: CompilerValidationCatalog = {
     entities: new Map(bundle.canonical.entities.map((item) => [item.id, item])),
     propositions: new Map(bundle.canonical.propositions.map((item) => [item.id, item])),
@@ -1789,7 +1790,6 @@ function assertSelfContainedBaseline(bundle: PreparedNovelBundle, canonicalStore
     rules: new Map(bundle.canonical.rules.map((item) => [item.id, item])),
     goals: new Map(bundle.canonical.goals.map((item) => [item.id, item])),
   };
-  const validator = new CompilerValidator(canonicalStore);
   const artifacts: Array<{ kind: CanonicalProposalKind; label: string; payload: unknown }> = [
     ...bundle.canonical.entities.map((payload) => ({ kind: "entity" as const, label: payload.id, payload })),
     ...bundle.canonical.propositions.map((payload) => ({ kind: "proposition" as const, label: payload.id, payload })),
@@ -1815,6 +1815,12 @@ function assertSelfContainedBaseline(bundle: PreparedNovelBundle, canonicalStore
     ...bundle.canonical.models.map((payload) => ({ kind: "character-model" as const, label: payload.actorId, payload })),
     ...bundle.canonical.goals.map((payload) => ({ kind: "character-goal" as const, label: payload.id, payload })),
   ];
+  return { catalog, artifacts };
+}
+
+function assertSelfContainedBaseline(bundle: PreparedNovelBundle, canonicalStore: CanonicalModelStore): void {
+  const { catalog, artifacts } = baselineCatalog(bundle);
+  const validator = new CompilerValidator(canonicalStore);
   for (const artifact of artifacts) {
     const validation = validator.validateWithCatalog(artifact.kind, artifact.payload, catalog);
     if (validation.accepted) continue;

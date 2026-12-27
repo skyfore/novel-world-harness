@@ -13,7 +13,7 @@ export type PipelineModelStage = typeof PIPELINE_MODEL_STAGES[number];
 /** Scopes failing their gate this many times are held for host review; the stage continues with other scopes. */
 export const MAX_SCOPE_ATTEMPTS = 2;
 
-export type ScopePlan = { id: string; range: PipelineRange; items: string[]; title: string };
+export type ScopePlan = { id: string; range: PipelineRange; items: string[]; title: string; reviewOnly?: string };
 
 export type StageContext = {
   root: string;
@@ -138,7 +138,9 @@ async function runScope(definition: StageDefinition, ctx: StageContext, scope: S
     return;
   }
   let receipt = receiptBase(scope, definition.stage, previous?.status === "completed" ? { ...previous, attempts: 0 } : previous);
-  let exhausted = false;
+  // A tool family cannot correct unsupported classifications in its own input.
+  let exhausted = Boolean(scope.reviewOnly);
+  if (scope.reviewOnly) receipt.error = scope.reviewOnly.slice(0, 4_000);
   while (!gate.passed && !exhausted && receipt.attempts < maxAttempts) {
     ctx.signal?.throwIfAborted();
     const attempt = receipt.attempts + 1;

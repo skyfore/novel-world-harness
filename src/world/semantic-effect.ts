@@ -15,11 +15,29 @@ const common = {
 const unmapped = z.object({ status: z.literal("unmapped"), reason: z.enum(["unsupported-mechanism", "unknown-duration", "missing-execution"]) }).strict();
 export const semanticEffectSchema = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("state-change"), args: z.object({ field: z.string().trim().min(1), value: stateValueSchema }).strict(),
-    lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("mapped"), executionId: idSchema, projection: z.literal("directed-member").optional() }).strict()]) }).strict(),
+    lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("observed-stock") }).strict(),
+      z.object({ status: z.literal("mapped"), executionId: idSchema, projection: z.literal("directed-member").optional() }).strict()]) }).strict(),
   z.object({ ...common, kind: z.literal("temporary-incapacity"), args: z.object({ capacity: z.enum(["action", "speech", "perception"]),
     duration: z.discriminatedUnion("kind", [z.object({ kind: z.literal("unknown") }).strict(), z.object({ kind: z.literal("days"), days: z.number().finite().positive() }).strict()]) }).strict(), lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("mapped"), processTemplateId: idSchema }).strict()]) }).strict(),
 ]);
 export type SemanticEffect = z.infer<typeof semanticEffectSchema>;
+
+/** A stock count can be an observed fact with no initiator. It grants no action. */
+export function observedStock(effect: SemanticEffect, event: CanonicalEvent, catalog: StateMeaningCatalog, roles: readonly EventParticipation[]): boolean {
+  const [op] = event.observedOutcome.operations;
+  return effect.kind === "state-change" && event.id === effect.canonicalEventId && !event.action && !event.observedKnowledge && !event.timeAdvance
+    && event.observedOutcome.operations.length === 1 && op?.op === "set" && op.field === "artifact.quantity"
+    && typeof op.value === "number" && Number.isSafeInteger(op.value) && op.value >= 0
+    && op.entityId === effect.subjectEntityId && op.field === effect.args.field && op.value === effect.args.value
+    && catalog.entities.get(op.entityId)?.kind === "artifact" && event.participants.includes(op.entityId)
+    && !roles.some(p => p.eventId === event.id && p.role === "agent")
+    && roles.some(p => p.eventId === event.id && p.role === "theme" && p.entityId === op.entityId)
+    && contentHash(event.storyTime) === contentHash(effect.validTime)
+    && event.evidence.length > 0 && effect.evidence.length > 0 && event.evidence.every(r => r.strength === "explicit")
+    && effect.evidence.every(r => r.strength === "explicit" && r.span.startByte! < r.span.endByte!
+      && event.evidence.some(other => other.span.sourceId === r.span.sourceId
+        && other.span.startByte! <= r.span.startByte! && other.span.endByte! >= r.span.endByte!));
+}
 
 export function effectsByEvent(effects: Iterable<SemanticEffect>): Map<string, SemanticEffect[]> {
   const index = new Map<string, SemanticEffect[]>();
@@ -64,6 +82,10 @@ export function validateSemanticEffect(effect: SemanticEffect, catalog: StateMea
     if (!event?.participantPresence?.some(item => item.entityId === effect.subjectEntityId && item.mode === "physical")) fail("SEMANTIC_EFFECT_PRESENCE_UNPROVEN", "Executable bodily incapacity requires the actual physical subject, not a picture or represented identity", "subjectEntityId");
     if (!template?.incapacity || template.incapacity.capacity !== effect.args.capacity || contentHash(template.incapacity.duration) !== contentHash(effect.args.duration)
       || template.induction.kind !== "source-pattern" || !template.induction.supportingEventIds.includes(effect.canonicalEventId)) fail("SEMANTIC_EFFECT_PROCESS_MISMATCH", "Mapped incapacity requires its source-backed capacity and exact known/unknown duration in an onset-supported process template", "lowering.processTemplateId");
+  }
+  if (effect.lowering.status === "observed-stock" && (!event || !observedStock(effect, event, catalog, [...(catalog.eventParticipations?.values() ?? [])])
+    || [...(catalog.eventExecutions?.values() ?? [])].some(x => x.canonicalEventId === event.id && x.action))) {
+    fail("SEMANTIC_EFFECT_LOWERING_MISMATCH", "A stock observation requires the same explicit quantity, item, time and agentless occurrence", "lowering");
   }
   if (effect.kind === "state-change" && effect.lowering.status === "mapped") {
     const execution = catalog.eventExecutions?.get(effect.lowering.executionId);

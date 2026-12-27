@@ -42,33 +42,61 @@ export function openingResourceRequests(c: Canon, bytes: Uint8Array) {
   };
   const present = new Set(opening.participantPresence?.filter(p => p.mode === "physical"
     && read(p.entityId, "character.alive") === true).map(p => p.entityId));
-  const quotes = opening.evidence.flatMap(ref => verifiedPassage(bytes, ref) ?? []);
+  const citations = opening.evidence.filter(ref => verifiedPassage(bytes, ref)).sort((a, b) => a.span.startByte! - b.span.startByte!);
+  const quotes = citations.map(ref => verifiedPassage(bytes, ref)!);
+  // One event can span contiguous opening citations, including their line breaks.
+  // Reject even one non-whitespace byte outside the cited opening.
+  const withinOpening = (ref: EvidenceRef) => {
+    if (!verifiedPassage(bytes, ref)) return false;
+    let cursor = ref.span.startByte!;
+    const end = ref.span.endByte!;
+    const blank = (to: number) => !Buffer.from(bytes.subarray(cursor, to)).toString("utf8").trim();
+    for (const { span } of citations) {
+      if (span.sourceId !== ref.span.sourceId || span.endByte! <= cursor || span.startByte! >= end) continue;
+      if (cursor < span.startByte! && !blank(span.startByte!)) return false;
+      cursor = span.endByte!;
+      if (cursor >= end) return true;
+    }
+    return blank(end);
+  };
   if (present.size < 2 || !quotes.length) return { goals, additions };
   const visible = c.events.filter(e => {
     if (e.preconditions.length || e.causalParents.length || !sharedPassage(e.evidence, opening.evidence)) return false;
     const time = e.storyTime;
     if (time.kind !== "relative") return true;
     return time.relation === "during" && !time.offset && c.events.some(anchor => anchor.id === time.anchorEventId
-      && covered(anchor.evidence, opening.evidence) && anchor.observedOutcome.operations.length
+      && covered(anchor.evidence, citations) && anchor.observedOutcome.operations.length
       && anchor.observedOutcome.operations.every(op => op.op === "set" && read(op.entityId, op.field) === op.value));
   });
   const needs = new Map<string, Set<string>>();
   const stockItems = new Set<string>();
   for (const stock of visible) for (const op of stock.observedOutcome.operations) {
-    if (!covered(stock.evidence, opening.evidence) || !stock.evidence.every(ref => verifiedPassage(bytes, ref)) || op.op !== "set" || op.field !== "artifact.quantity" || op.value !== 1) continue;
+    if (!covered(stock.evidence, citations) || !stock.evidence.every(ref => verifiedPassage(bytes, ref)) || op.op !== "set" || op.field !== "artifact.quantity" || op.value !== 1) continue;
     const resource = op.entityId, item = entities.get(resource);
     if (item?.kind !== "artifact" || initial(resource, "artifact.custodian").length || initial(resource, "artifact.owner").length
       || initial(resource, op.field).length && read(resource, op.field) !== 1) continue;
     const scene = visible.filter(e => stock.sceneOccurrenceIds?.some(id => e.sceneOccurrenceIds?.includes(id)));
     for (const event of scene) {
-      if (!event.participants.includes(resource) || event.observedOutcome.operations.length
-        || !event.evidence.every(ref => verifiedPassage(bytes, ref))) continue;
+      if (!event.participants.includes(resource) || !event.evidence.every(withinOpening)) continue;
       const roles = c.eventParticipations.filter(p => p.eventId === event.id);
       if (!roles.some(p => p.entityId === resource && p.role === "instrument")) continue;
+      // A contemporaneous declaration of need can already have a typed result.
+      // Never import a later effect or relax the activation of the original goal.
+      const users = new Set<string>();
+      for (const op of event.observedOutcome.operations) {
+        if (op.op === "add-member" && op.field === "character.resourceNeeds" && op.member === resource
+          && present.has(op.entityId) && roles.some(p => p.entityId === op.entityId && p.role === "experiencer" && p.presence === "physical")) users.add(op.entityId);
+      }
+      if (users.size !== event.observedOutcome.operations.length || users.size && (event.storyTime.kind !== "relative"
+        || event.storyTime.relation !== "during" || event.storyTime.offset || users.size < 2)) continue;
       const candidates = c.goals.filter(goal => present.has(goal.actorId) && goal.targetIds?.includes(resource)
-        && !goal.activation && !goal.candidateAction && !goal.actionPatterns?.length && !goal.requiresKnowledge.length
-        && !goal.completion?.length && !goal.expiry?.length && !goal.blockedByKnowledge?.length
-        && covered(goal.evidence, opening.evidence) && sharedPassage(goal.evidence, event.evidence)
+        && (users.size ? users.has(goal.actorId) && goal.activation?.afterCanonicalEventIds.length === 1
+          && goal.activation.afterCanonicalEventIds[0] === event.id && !goal.activation.preconditions.length
+          && !goal.activation.afterExperiencedCanonicalEventIds?.length && !goal.activation.storyWindow
+          : !goal.activation && !goal.completion?.length)
+        && !goal.candidateAction && !goal.actionPatterns?.length && !goal.requiresKnowledge.length
+        && !goal.expiry?.length && !goal.blockedByKnowledge?.length
+        && covered(goal.evidence, citations) && sharedPassage(goal.evidence, event.evidence)
         && goal.evidence.every(ref => verifiedPassage(bytes, ref))
         && roles.some(p => p.role === "experiencer" && p.entityId === goal.actorId && p.presence === "physical"));
       for (const goal of candidates) {

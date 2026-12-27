@@ -83,7 +83,7 @@ export async function inspectNovelCompilation(root: string, sourceId?: string) {
         evaluationReview: run?.subjectHash ? await inspectEvaluationReview(root, run.subjectHash) : null,
         evaluation: run?.subjectHash ? await new NovelPlayQualityStore(root).read(run.subjectHash) : null };
     })),
-    interpretation: "Pipeline receipts are scheduling and gate records; a held scope stays skipped until host review re-opens it with compile-novel release (the gap loop also repairs what it measured). Run records are not certification.",
+    interpretation: "Pipeline receipts are scheduling and gate records; held scopes cannot retry without release. The gap loop can close repaired dependencies after rechecking the original gate. Run records are not certification.",
   };
 }
 

@@ -4,7 +4,8 @@ import { z } from "zod";
 import crypto from "node:crypto";
 import { compilerProposalSchemas, compilerProposalArtifactId, type CompilerProposalKind } from "../proposals.js";
 import { entitySchema, evidenceRefSchema, evidenceAssertionSchema, type EvidenceAssertion } from "../../world/model.js";
-import { convergeCanonical, submitCanonical } from "./canon.js";
+import { convergeCanonical } from "./canon.js";
+import { scopeSubmitter } from "./repair-guard.js";
 import { checkCharacterNames } from "./identity.js";
 import type { ScopePlan, StageContext } from "./runner.js";
 import { DISPOSITION_VERDICTS, type PipelineDisposition } from "./store.js";
@@ -167,10 +168,11 @@ export function artifactTools(ctx: StageContext, scope: ScopePlan, range = scope
       input: artifactInput,
       async execute(input) {
         const { view, scopeText } = await text();
+        const submit = scopeSubmitter(ctx, scope.id, view.bundle);
         const result = await applyEach(input.items, async (item) => {
           const payload = bindEvidence(item.payload, scopeText, item.evidence, item.support);
           if (item.kind === "entity") checkCharacterNames(view, entitySchema.parse(payload));
-          return submitCanonical(ctx, scope.id, item.kind, payload, `pipeline-${item.kind}`, buildAssertions(ctx, scope.id, scopeText, item.kind, payload, item.evidence, item.support));
+          return submit(item.kind, payload, `pipeline-${item.kind}`, buildAssertions(ctx, scope.id, scopeText, item.kind, payload, item.evidence, item.support));
         });
         const issues = result.applied.length ? await convergeCanonical(ctx) : [];
         return { proposed: result.applied.length, failed: result.failed, convergenceIssues: issues };

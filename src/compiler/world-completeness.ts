@@ -1,3 +1,4 @@
+import { boundContestMentions } from "./contest-references.js";
 import { AUTONOMOUS_BACKGROUND_KINDS } from "../world/model.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
 import { baseStructuralUnits } from "./structure.js";
@@ -303,7 +304,7 @@ export function measureWorldCompleteness(bundle: PreparedNovelBundle, source: Ui
   // Resolutions in force.
   const supersededEntity = new Set(snapshot.entityResolutions.flatMap((item) => item.supersedesResolutionId ? [item.supersedesResolutionId] : []));
   const mentionEntity = new Map<string, string>();
-  const resolvedMentions = new Set<string>();
+  const resolvedMentions = new Set(boundContestMentions(bundle, source));
   for (const item of snapshot.entityResolutions) {
     if (supersededEntity.has(item.id)) continue;
     if (["resolved", "new-entity", "non-referential", "misidentified", "joint", "distributive", "collective"].includes(item.status)) resolvedMentions.add(item.mentionId);

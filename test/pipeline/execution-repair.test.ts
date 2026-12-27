@@ -66,6 +66,73 @@ describe("source-grounded execution repair", () => {
     expect(openingResourceRequests(away, bytes).goals).toEqual([]);
   });
 
+  it("accepts only exact, explicit agentless stock observations without granting an action", () => {
+    const c = sample(), stock = c.events[0]!;
+    c.eventParticipations.push(role("stock", "generator", "theme"));
+    const effect = semanticEffectSchema.parse({ ontologyVersion: "semantic-effect-v1", id: "count", kind: "state-change",
+      canonicalEventId: stock.id, subjectEntityId: "generator", validTime: stock.storyTime, evidence,
+      args: { field: "artifact.quantity", value: 1 }, lowering: { status: "unmapped", reason: "missing-execution" } });
+    c.semanticEffects = [effect];
+    const repairs = executionRepairs(c, bytes);
+    expect(repairs).toMatchObject({ actions: [], bindings: [], events: [], mapped: [{ lowering: { status: "observed-stock" } }] });
+    const catalog = { entities: new Map(c.entities.map(e => [e.id, e])), events: new Map([[stock.id, stock]]),
+      eventParticipations: new Map(c.eventParticipations.map(p => [p.id, p])) };
+    const checked = repairs.mapped[0]!;
+    expect(validateSemanticEffect(checked, catalog)).toEqual([]);
+    for (const change of [
+      { args: { field: "artifact.quantity", value: 2 } },
+      { args: { field: "artifact.deviceLimit", value: 1 } },
+      { evidence: [{ ...evidence[0], strength: "weak-inference" }] },
+      { evidence: [{ ...evidence[0], span: { ...evidence[0]!.span, endByte: bytes.length + 1 } }] },
+    ]) {
+      const invalid = semanticEffectSchema.parse({ ...checked, ...change });
+      expect(validateSemanticEffect(invalid, catalog)).toContainEqual(expect.objectContaining({ code: "SEMANTIC_EFFECT_LOWERING_MISMATCH" }));
+    }
+    c.eventParticipations.push(role("stock", "lin", "agent"));
+    expect(executionRepairs(c, bytes).mapped).toEqual([]);
+  });
+
+  it("binds only the exact witnessed handoff including both inventory changes", () => {
+    const c = sample();
+    const custody = { op: "set", entityId: "generator", field: "artifact.custodian", value: "mo" } as const;
+    const move = event("pass", [...actors, "generator"], [custody]);
+    c.events = [move];
+    c.eventParticipations = [role("pass", "lin", "agent"), role("pass", "generator", "theme"), role("pass", "mo", "beneficiary")];
+    c.semanticEffects = [semanticEffectSchema.parse({ ontologyVersion: "semantic-effect-v1", id: "pass-1", kind: "state-change",
+      canonicalEventId: move.id, subjectEntityId: "generator", validTime: move.storyTime, evidence,
+      args: { field: custody.field, value: custody.value }, lowering: { status: "unmapped", reason: "missing-execution" } })];
+    const result = executionRepairs(c, bytes);
+    expect(result.mapped).toHaveLength(1);
+    expect(result.actions[0]?.visibility).toEqual("engine");
+    expect(result.events[0]?.observedOutcome.operations).toEqual([custody,
+      { op: "remove-member", entityId: "lin", field: "character.inventory", member: "generator" },
+      { op: "add-member", entityId: "mo", field: "character.inventory", member: "generator" }]);
+    c.events = result.events;
+    expect(executionRepairs(c, bytes).mapped).toHaveLength(1);
+    c.events[0]!.observedOutcome.operations.push({ op: "remove-member", entityId: "mo", field: "character.inventory", member: "extra" });
+    expect(executionRepairs(c, bytes).mapped).toEqual([]);
+    c.events = [move];
+    c.eventParticipations.pop();
+    expect(executionRepairs(c, bytes).bindings).toEqual([]);
+  });
+
+  it("requires a common witnessed opening anchor for contemporaneous typed needs", () => {
+    const c = sample();
+    const need = c.events[1]!, arrival = event("arrive", actors, c.initialWorld.delta.operations);
+    c.events.push(arrival);
+    for (const goal of c.goals) {
+      goal.activation = { afterCanonicalEventIds: [need.id], preconditions: [] };
+      need.observedOutcome.operations.push({ op: "add-member", entityId: goal.actorId, field: "character.resourceNeeds", member: "generator" });
+    }
+    need.storyTime = { kind: "relative", anchorEventId: arrival.id, relation: "during" };
+    expect(openingResourceRequests(c, bytes).goals.map(g => g.actorId)).toEqual(actors);
+    c.goals[0]!.activation!.afterCanonicalEventIds.push("later");
+    expect(openingResourceRequests(c, bytes).goals).toEqual([]);
+    c.goals[0]!.activation!.afterCanonicalEventIds.pop();
+    need.storyTime.relation = "after";
+    expect(openingResourceRequests(c, bytes).goals).toEqual([]);
+  });
+
   it("binds compatible duplicates to one private execution and checks the projection against the original operands", () => {
     const c = sample();
     c.events = [event("loss", actors)];

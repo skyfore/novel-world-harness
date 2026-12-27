@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { PiAgentSession } from "../../src/agent/pi-session.js";
 import { ModelRequestBudget } from "../../src/agent/model-request-budget.js";
 import { gapModelBudget, PiStageAgent, type StageAgent } from "../../src/compiler/pipeline/agent.js";
+import { dependencySupport } from "../../src/compiler/life-dependencies.js";
 import { summarizeGapRounds } from "../../src/compiler/pipeline/compile.js";
 import { closureFailureSummary } from "../../src/compiler/pipeline/closure.js";
 import { gapsStage, planGapScopes, type GapItem } from "../../src/compiler/pipeline/gaps.js";
@@ -11,7 +12,7 @@ import { emptyUsage, type ScopeReceipt } from "../../src/compiler/pipeline/store
 import { loadPipelineView } from "../../src/compiler/pipeline/view.js";
 import { CompilerValidator } from "../../src/compiler/validator.js";
 import { TraceStore } from "../../src/trace/store.js";
-import { CanonicalModelStore } from "../../src/world/canonical-model.js";
+import { CanonicalModelStore, ProposalStore } from "../../src/world/canonical-model.js";
 import { SEMANTIC_EFFECT_VERSION } from "../../src/world/semantic-effect.js";
 import { identifiedWorkspace, pipelineWorkspace, scenedWorkspace, stageContext } from "./fixture.js";
 
@@ -61,6 +62,50 @@ it("keeps a committed occurrence and its effect time intact across failed beat a
   expect(after.bundle.compilerSnapshot.eventResolutions).toEqual(before.bundle.compilerSnapshot.eventResolutions);
   expect(after.bundle.canonical.events).toEqual(before.bundle.canonical.events);
   expect(await call("propose_beats", { items: [beat] })).toMatchObject({ proposed: [event.id], failed: [], convergenceIssues: [] });
+});
+
+it("quarantines a gap noChange before replacing the beat or writing a disposition", async () => {
+  const { root, source, cleanup } = await scenedWorkspace();
+  cleanups.push(cleanup);
+  const ctx = stageContext(root, source.id, async () => undefined, source.bytes);
+  const view = await loadPipelineView(root, source.id);
+  const event = view.bundle.canonical.events.find(e => e.id === "event-walk-north-gate")!;
+  const mention = [...boundEvents(view)].find(([, id]) => id === event.id)![0];
+  const scope = (await scenesStage.plan(ctx, view))[0]!;
+  const tool = scenesStage.tools(ctx, { ...scope, id: "gaps-test" }, { calls: 0, finished: false }).find(t => t.name === "propose_beats")!;
+  const change = { id: event.id, title: event.title, mentions: [mention], storyTime: event.storyTime,
+    participants: [{ entity: "char-lin-qi", role: "agent" }, { entity: "char-mo-yan", role: "theme" }],
+    effects: [], noChange: "Erase this destination." };
+  const response = await tool.execute("test", { items: [change] } as never, undefined, undefined, undefined as never);
+  expect(response.details).toMatchObject({ proposed: [], failed: [{ index: 0, error: expect.stringContaining("GAP_REPAIR_REGRESSION") }] });
+  const after = await loadPipelineView(root, source.id);
+  expect(after.bundle.canonical.events).toEqual(view.bundle.canonical.events);
+  expect(after.bundle.compilerSnapshot.eventResolutions).toEqual(view.bundle.compilerSnapshot.eventResolutions);
+  expect(after.dispositions).toEqual(view.dispositions);
+  const drafts = new ProposalStore(root);
+  expect(await drafts.list("pending", source.id)).toEqual([]);
+  expect(await drafts.list("rejected", source.id)).toContainEqual(expect.objectContaining({ kind: "canonical-event" }));
+});
+
+it("isolates an unsupported classification for review without spending a model attempt", async () => {
+  const { root, source, cleanup } = await pipelineWorkspace();
+  cleanups.push(cleanup);
+  const ctx = stageContext(root, source.id, async () => { throw new Error("Unexpected model retry"); }, source.bytes);
+  const range = { startByte: 0, endByte: source.bytes };
+  const { reviewOnly } = dependencySupport({ kind: "identity", aspect: "attempt" });
+  expect(reviewOnly).toContain("identity/attempt");
+  expect(dependencySupport({ kind: "transfer", aspect: "attempt" }).reviewOnly).toBeUndefined();
+  const scopes = planGapScopes(source.id, [
+    { key: "life-identity-0-4", layer: "world", describe: "invalid combination", range, reviewOnly },
+    { key: "life-transfer-1-5", layer: "world", describe: "witness", range },
+  ], []);
+  expect(scopes).toHaveLength(2);
+  const run = vi.spyOn(ctx.agent, "run");
+  const summary = await runStage({ ...gapsStage, plan: () => [scopes[0]!],
+    gate: () => gateOf([{ id: "missing", passed: false, detail: "unsupported" }]) }, ctx);
+  expect(summary.held).toEqual([scopes[0]!.id]);
+  expect(await ctx.store.receipt(scopes[0]!.id)).toMatchObject({ attempts: 0, status: "held", error: reviewOnly });
+  expect(run).not.toHaveBeenCalled();
 });
 
 it("reserves a mention as soon as its first beat is staged and exposes the host schemas", async () => {

@@ -6,6 +6,19 @@
 
 [长篇连载的实现与复核](./iteration/architecture-review/runtime-validation.zh-CN.md)记录如何限定阅读范围、核对可玩入口、追查分支后果，以及 338.1 万汉字的离线规模演练。目前还没有用一部真实的 300 万字以上连载完成全程评审。
 
+## 检查 Pi 的 Sol 型号
+
+使用本地 Pi 登录并将默认模型设为 `openai-codex` 下的正式 Sol 后，新会话和新编译会从 Pi 的本地可用目录中按版本号选择最新 Sol。显式指定的 `--model`、项目 LLM 配置和已保存的编译型号继续按原选择运行。
+
+```sh
+pnpm dev doctor
+pnpm dev doctor --refresh-sol
+```
+
+第一条命令只检查本地配置。第二条只联网刷新 `openai-codex` 目录，打印可用的最新 Sol，不发送生成请求，也不修改默认模型。设置 `PI_OFFLINE` 时不会联网刷新。已启动的 Web 服务会缓存目录，刷新后重启服务即可在模型设置页查看新型号。
+
+目录取决于 Pi SDK 的版本，若刷新后仍缺少[已发布的型号](https://learn.chatgpt.com/docs/models)，请核对项目锁定的 SDK 和 [Pi 更新记录](https://github.com/earendil-works/pi/releases)。目录中出现的型号还需当前账号具备调用权限。
+
 ## 当前设计
 
 第一次阅读建议从[总设计](./iteration/novel-world-design/README.zh-CN.md)开始，再看[《万里灯河》的十四年与停更后的十年](./iteration/novel-world-design/long-form-walkthrough.zh-CN.md)。第三十章卖掉的旧玉，九百多章才揭晓来历。等到认出它，异地借回的时机可能早已过去。往前一个冬天，想保住夜学的人仍有时间做事。

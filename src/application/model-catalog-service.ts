@@ -87,8 +87,8 @@ export class PiModelCatalogService implements ModelCredentialRuntime {
     this.runtimePromise ??= ModelRuntime.create({
       authPath: path.join(this.piAgentDir, "auth.json"),
       modelsPath: path.join(this.piAgentDir, "models.json"),
+      // The initial local refresh populates both the cached catalog and the auth snapshot.
       allowModelNetwork: false,
-      refreshOnCreate: false,
     });
     return this.runtimePromise;
   }

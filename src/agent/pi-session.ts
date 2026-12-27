@@ -1,5 +1,5 @@
 import { createNwhRequestPolicy } from "./pi-request-policy.js";
-import { latestSolId, usesSolDefault } from "./sol-model.js";
+import { latestSolId, loadSolCatalog, usesSolDefault, usesSolOverride } from "./sol-model.js";
 import { currentPlayModelBudget } from "../runtime/play-model-budget.js";
 import { installModelRequestBudget, type ModelRequestBudget } from "./model-request-budget.js";
 import { installLosslessJsonContext } from "./lossless-json-context.js";
@@ -531,6 +531,7 @@ async function createModelRuntime(profile: LlmProfile | undefined, piAgentDir?: 
     refreshOnCreate: false,
   });
   if (!profile) return { runtime };
+  if (!profile.baseUrl && usesSolDefault(profile.provider, profile.model)) await loadSolCatalog(runtime);
   let model = runtime.getModel(profile.provider, profile.model);
   if (profile.baseUrl || !model) {
     const api = profile.apiProtocol ?? model?.api;
@@ -793,17 +794,22 @@ export class PiAgentSession {
       const nwhSettingsOverrides = {
         ...(this.options.autoCompaction === undefined ? {} : { compaction: { enabled: this.options.autoCompaction } }),
         quietStartup: true,
-        enableInstallTelemetry: false,
         enableAnalytics: false,
       };
       const savedProvider = settingsManager.getDefaultProvider();
       const savedModelId = settingsManager.getDefaultModel();
-      const savedModel = !this.options.profile && !this.options.model && savedProvider && savedModelId
-        ? this.runtime.getModel(savedProvider, usesSolDefault(savedProvider, savedModelId)
+      const requested = this.options.model;
+      const requestedProvider = this.profile?.provider ?? savedProvider;
+      const followsSol = !this.profile && !requested && usesSolDefault(savedProvider, savedModelId);
+      if (followsSol || (requested && usesSolOverride(requested, requestedProvider))) {
+        await loadSolCatalog(this.runtime);
+      }
+      const savedModel = !this.profile && !requested && savedProvider && savedModelId
+        ? this.runtime.getModel(savedProvider, followsSol
           ? latestSolId(await this.runtime.getAvailable(savedProvider)) : savedModelId)
         : undefined;
-      const overrideModel = this.options.model
-        ? resolveModelOverride(this.runtime, this.options.model, this.profile?.provider ?? savedProvider)
+      const overrideModel = requested
+        ? resolveModelOverride(this.runtime, requested, requestedProvider)
         : undefined;
       const selectedModelValue = overrideModel ?? savedModel ?? this.resolvedModel;
       const selectedModel = selectedModelValue;

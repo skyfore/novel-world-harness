@@ -128,7 +128,9 @@ export class PiTraceInvocation {
             description: tool.description,
             parametersRef: await this.context.recorder.putBlob(redactTraceSecrets(tool.parameters)),
           })));
-        const promptRef = await this.context.recorder.putBlob(event.prompt, "text/plain; charset=utf-8");
+        const promptRef = event.messageType === "custom"
+          ? await this.context.recorder.putBlob(redactTraceSecrets({ customType: event.message.customType, content: event.message.content }))
+          : await this.context.recorder.putBlob(event.prompt, "text/plain; charset=utf-8");
         await this.context.recorder.record("context.assembled", {
           invocationName: this.invocationName,
           phase: "before-agent-start",

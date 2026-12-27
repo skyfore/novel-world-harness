@@ -24,10 +24,33 @@ export function usesSolDefault(savedProvider?: string, savedModel?: string): boo
   return savedProvider === provider && !!savedModel && version.test(savedModel);
 }
 
+export function usesSolOverride(model: string, defaultProvider?: string): boolean {
+  const separator = model.indexOf("/");
+  return separator < 0 ? usesSolDefault(defaultProvider, model)
+    : usesSolDefault(model.slice(0, separator), model.slice(separator + 1));
+}
+
+/** Pi skips its persisted catalog when refreshOnCreate is false. Restore only
+ * the selected provider. The doctor command can explicitly fetch a new copy. */
+export async function loadSolCatalog(runtime: Pick<ModelRuntime, "refresh">, mode: "local" | "online" = "local"): Promise<void> {
+  const online = mode === "online";
+  if (online && process.env.PI_OFFLINE !== undefined) throw new Error("PI_OFFLINE prevents a Sol catalog refresh.");
+  const { errors, aborted } = await runtime.refresh({
+    providers: [provider], allowNetwork: online,
+    ...(online ? { force: true, signal: AbortSignal.timeout(20_000) } : {}),
+  });
+  if (aborted || errors.size) throw new Error(`Could not load the ${mode} Pi catalog for ${provider}.`);
+}
+
 /** Resolve once per compilation, so resumed scopes use the exact same version and provenance. */
 export async function compilerSolDefault(root: string): Promise<string | undefined> {
   const settings = SettingsManager.create(root, getAgentDir(), { projectTrusted: false });
   if (!usesSolDefault(settings.getDefaultProvider(), settings.getDefaultModel())) return undefined;
   const runtime = await ModelRuntime.create({ refreshOnCreate: false });
-  return `${provider}/${latestSolId(await runtime.getAvailable(provider))}`;
+  try {
+    await loadSolCatalog(runtime);
+    return `${provider}/${latestSolId(await runtime.getAvailable(provider))}`;
+  } finally {
+    await runtime.dispose();
+  }
 }

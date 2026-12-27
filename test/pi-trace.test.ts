@@ -58,6 +58,23 @@ describe("Pi trace conformance", () => {
     expect(await readTree(store.root)).not.toContain(root);
   });
 
+  it("records Pi custom starts without expecting a prompt or persisting private details", async () => {
+    const store = new TraceStore(await workspace());
+    const recorder = await TraceRecorder.start(store, { id: "run-custom-start", kind: "player-move" });
+    const invocation = await PiTraceInvocation.start({ parent: recorder.rootContext, invocationName: "custom-start", parts: [] });
+    const harness = fakeExtensionHarness();
+    createPiTraceExtension(invocation)(harness.api);
+    await harness.emit("before_agent_start", {
+      type: "before_agent_start", messageType: "custom", systemPrompt: "Host", systemPromptOptions: {},
+      message: { customType: "notice", content: "Bearer private-test-token", details: { extra: "private-test-data" } },
+    }, {});
+    await invocation.complete();
+    await recorder.finish("succeeded");
+    const trace = await readTree(store.root);
+    expect(trace).toContain("notice");
+    expect(trace).not.toContain("private-test");
+  });
+
   it("captures final context, provider payload, tools, retry, response, and usage without secrets or hidden reasoning", async () => {
     const root = await workspace();
     const store = new TraceStore(root);
@@ -98,6 +115,7 @@ describe("Pi trace conformance", () => {
     const now = Date.now();
     await harness.emit("before_agent_start", {
       type: "before_agent_start",
+      messageType: "user",
       prompt: "Translate the action.",
       systemPrompt: "Final system role and capability contract.",
       systemPromptOptions: {},

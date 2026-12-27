@@ -298,7 +298,10 @@ program.command("init")
   .option("--root <path>", "local novel workspace")
   .description("create starter novel-harness.yaml and NWH.md files")
   .action(async (directory, options) => initCommand(directory ?? rootFor(options)));
-program.command("doctor").option("-c, --config <path>", "configuration file").option("--root <path>", "local novel workspace").description("validate runtime, credentials and local file tooling").action(async (options) => doctorCommand(configFor(options)));
+program.command("doctor").option("-c, --config <path>", "configuration file").option("--root <path>", "local novel workspace")
+  .option("--refresh-sol", "refresh only Pi's openai-codex catalog and print its newest available Sol")
+  .description("validate runtime, credentials and local file tooling")
+  .action(async (options) => doctorCommand(configFor(options), undefined, options.refreshSol));
 program.command("ingest")
   .argument("[novel]", "UTF-8 source novel path")
   .option("-c, --config <path>", "configuration file")

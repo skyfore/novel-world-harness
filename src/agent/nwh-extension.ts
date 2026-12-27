@@ -1402,6 +1402,7 @@ export function createNwhExtension(options: NwhExtensionOptions): ExtensionFacto
     });
 
     pi.on("before_agent_start", async (event) => {
+      if (event.messageType === "custom") return;
       const expanded = await expandFileMentions(event.prompt, workspace);
       if (expanded === event.prompt) return;
       return { message: { customType: "nwh-file-context", content: expanded.slice(event.prompt.length).trim(), display: false } };

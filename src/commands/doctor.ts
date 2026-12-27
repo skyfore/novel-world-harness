@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { latestSolId, loadSolCatalog, usesSolDefault } from "../agent/sol-model.js";
 import { loadOptionalConfig } from "../config/load.js";
 import { LocalFileWorkspace } from "../workspace/local-files.js";
 import { ok, fail, heading } from "../util/terminal.js";
@@ -12,7 +13,7 @@ function nodeVersionOk(): boolean {
   return major > 22 || (major === 22 && minor >= 19);
 }
 
-export async function doctorCommand(configPath: string, piAgentDir = getAgentDir()): Promise<void> {
+export async function doctorCommand(configPath: string, piAgentDir = getAgentDir(), refreshSol = false): Promise<void> {
   let failed = false;
   heading("Novel World Harness doctor");
 
@@ -34,8 +35,9 @@ export async function doctorCommand(configPath: string, piAgentDir = getAgentDir
   await fs.access(runtimeDir, fs.constants.R_OK | fs.constants.W_OK);
   ok(`User runtime readable and writable: ${runtimeDir}`);
 
+  let runtime: ModelRuntime | undefined;
   try {
-    const runtime = await ModelRuntime.create({
+    runtime = await ModelRuntime.create({
       authPath: path.join(piAgentDir, "auth.json"),
       modelsPath: path.join(piAgentDir, "models.json"),
       allowModelNetwork: false,
@@ -64,9 +66,23 @@ export async function doctorCommand(configPath: string, piAgentDir = getAgentDir
       fail("No authenticated Pi provider found; open nwh and use /login, then /model");
       failed = true;
     }
+    const settings = SettingsManager.create(root, piAgentDir, { projectTrusted: false });
+    if (refreshSol || (!config?.llm && usesSolDefault(settings.getDefaultProvider(), settings.getDefaultModel()))) {
+      try {
+        if (refreshSol) await loadSolCatalog(runtime, "online");
+        const models = await runtime.getAvailable("openai-codex");
+        const id = latestSolId(models);
+        ok(`Latest Sol in Pi's ${refreshSol ? "refreshed" : "local"} catalog: openai-codex/${id}`);
+      } catch {
+        fail("Cannot verify the Pi Sol catalog. Check openai-codex login, PI_OFFLINE and the installed Pi SDK version.");
+        failed = true;
+      }
+    }
   } catch {
     fail(`Pi authentication state could not be read; check ${path.join(piAgentDir, "auth.json")} permissions and format`);
     failed = true;
+  } finally {
+    await runtime?.dispose();
   }
 
   if (await LocalFileWorkspace.hasRipgrep()) {

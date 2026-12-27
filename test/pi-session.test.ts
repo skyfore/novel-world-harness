@@ -3,11 +3,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxText, fauxThinking } from "@earendil-works/pi-ai";
 import { bindNwhSessionMode, buildNwhContextContract, buildSystemPrompt, formatNwhResumeCommand, formatRetryNotice, PiAgentSession, resolveNwhFullscreenExitOutput, resolveNwhTuiMode, resolveSavedWorldStartupRestore, runPromptWithTimeout, withPiVersionCheckSuppressed } from "../src/agent/pi-session.js";
 import { LocalFileWorkspace } from "../src/workspace/local-files.js";
-import { latestSolId, usesSolDefault } from "../src/agent/sol-model.js";
+import { compilerSolDefault, latestSolId, loadSolCatalog, usesSolDefault } from "../src/agent/sol-model.js";
+import { PiModelCatalogService } from "../src/application/model-catalog-service.js";
 import { writeLastOpenedSession } from "../src/agent/last-opened-session.js";
 import { workspaceSessionDir, workspaceStateDir } from "../src/agent/runtime-paths.js";
 import { WorkspaceStore } from "../src/storage/workspace-store.js";
@@ -29,6 +30,56 @@ describe("PiAgentSession", () => {
       { provider: "other", id: "gpt-9-sol" },
     ])).toBe("gpt-6.10-sol");
     expect(() => latestSolId([{ provider: "other", id: "gpt-9-sol" }])).toThrow(/No versioned Sol/u);
+  });
+
+  it("restores Pi's newer Sol catalog offline for compilation, chat, Web settings and pinned sessions", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "nwh-pi-catalog-"));
+    temporaryDirectories.push(root);
+    const piAgentDir = path.join(root, "agent"), provider = "openai-codex";
+    await fs.mkdir(piAgentDir);
+    const authPath = path.join(piAgentDir, "auth.json"), modelsPath = path.join(piAgentDir, "models.json");
+    await fs.writeFile(authPath, JSON.stringify({ [provider]: { type: "oauth", access: "fixture", refresh: "fixture",
+      expires: Date.now() + 3_600_000, accountId: "fixture" } }));
+    await fs.writeFile(path.join(piAgentDir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: "gpt-6.1-sol" }));
+    const runtime = await ModelRuntime.create({ authPath, modelsPath, refreshOnCreate: false });
+    const base = runtime.getModel(provider, "gpt-6.2-sol");
+    expect(base).toMatchObject({ api: "openai-codex-responses", contextWindow: 500_000, thinkingLevelMap: { off: null } });
+    const pinned = "gpt-990-sol", latest = "gpt-991-sol";
+    await fs.writeFile(path.join(piAgentDir, "models-store.json"), JSON.stringify({ [provider]: {
+      checkedAt: Date.now(), lastModified: Date.now() + 86_400_000, models: [pinned, latest].map(id => ({ ...base, id })),
+    } }));
+    vi.stubEnv("PI_CODING_AGENT_DIR", piAgentDir);
+    vi.stubEnv("PI_OFFLINE", "1");
+    try {
+      await expect(loadSolCatalog(runtime, "online")).rejects.toThrow("PI_OFFLINE");
+      expect(await compilerSolDefault(root)).toBe(`${provider}/${latest}`);
+      const options = { workspace: await LocalFileWorkspace.create(root), runtimeDir: path.join(root, "runtime"), piAgentDir, saveSession: false };
+      for (const model of [undefined, pinned, `${provider}/${pinned}`]) {
+        const session = await PiAgentSession.create({ ...options, model });
+        try { expect(session.model).toBe(`${provider}/${model ? pinned : latest}`); } finally { await session.dispose(); }
+      }
+      const catalog = await new PiModelCatalogService(piAgentDir).read();
+      expect(catalog.providers.find(p => p.id === provider)?.configured).toBe(true);
+      expect(catalog.models.find(m => m.providerId === provider && m.id === pinned)?.available).toBe(true);
+      const profile = { provider, model: pinned, thinkingLevel: "medium" as const };
+      const configured = await PiAgentSession.create({ ...options, profile });
+      try { expect(configured.model).toBe(`${provider}/${pinned}`); } finally { await configured.dispose(); }
+    } finally {
+      vi.unstubAllEnvs();
+      await runtime.dispose();
+    }
+  });
+
+  it("restricts catalog refresh to openai-codex and surfaces errors without printing provider details", async () => {
+    const refresh = vi.fn(async () => ({ aborted: false, errors: new Map<string, Error>() }));
+    await loadSolCatalog({ refresh });
+    expect(refresh).toHaveBeenCalledWith({ providers: ["openai-codex"], allowNetwork: false });
+    vi.stubEnv("PI_OFFLINE", undefined);
+    try {
+      refresh.mockResolvedValueOnce({ aborted: false, errors: new Map([["openai-codex", new Error("private details")]]) });
+      await expect(loadSolCatalog({ refresh }, "online")).rejects.toThrow(/^Could not load the online Pi catalog for openai-codex\.$/);
+      expect(refresh).toHaveBeenLastCalledWith({ providers: ["openai-codex"], allowNetwork: true, force: true, signal: expect.any(AbortSignal) });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("follows Sol in a local authenticated catalog and keeps an explicit model pinned", async () => {

@@ -5,8 +5,8 @@ diff --git a/dist/core/extensions/index.d.ts b/dist/core/extensions/index.d.ts
  export { createExtensionRuntime, discoverAndLoadExtensions, loadExtensionFromFactory, loadExtensions, } from "./loader.ts";
  export type { ExtensionErrorListener, ForkHandler, NavigateTreeHandler, NewSessionHandler, ShutdownHandler, SwitchSessionHandler, } from "./runner.ts";
  export { ExtensionRunner } from "./runner.ts";
--export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
-+export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TransientAssistantStream, TransientAssistantStreamOptions, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
+-export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppendUsageHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PendingNamespace, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, SystemPromptModel, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UsageRecord, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
++export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppendEntryHandler, AppendUsageHandler, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BashToolResultEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, CustomToolResultEvent, EditorFactory, EditToolCallEvent, EditToolResultEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionMode, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, FindToolResultEvent, GetActiveToolsHandler, GetAllToolsHandler, GetCommandsHandler, GetThinkingLevelHandler, GrepToolCallEvent, GrepToolResultEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, LsToolResultEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PendingNamespace, PowerShellToolCallEvent, PowerShellToolResultEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, ReadToolResultEvent, RegisteredCommand, RegisteredTool, ReplacedSessionContext, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SendMessageHandler, SendUserMessageHandler, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SetActiveToolsHandler, SetLabelHandler, SetModelHandler, SetThinkingLevelHandler, SystemPromptModel, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TransientAssistantStream, TransientAssistantStreamOptions, TreePreparation, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UsageRecord, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, WriteToolResultEvent, } from "./types.ts";
  export { defineTool, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, } from "./types.ts";
  export { wrapRegisteredTool, wrapRegisteredTools } from "./wrapper.ts";
  //# sourceMappingURL=index.d.ts.map
@@ -18,21 +18,21 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
   * - Interact with the user via UI primitives
   */
  import type { AgentMessage, AgentTool, AgentToolCallOutcome, AgentToolResult, AgentToolUpdateCallback, ThinkingLevel, ToolExecutionMode } from "@earendil-works/pi-agent-core";
--import type { AnyModel, Api, AssistantMessageEvent, AssistantMessageEventStream, ClassifierApi, ConstrainedSamplingConfig, ImageApi, ImageContent, JsonValue, Message, Model, OAuthCredentials, OAuthLoginCallbacks, Provider, ProviderClassifier, ProviderHeaders, ProviderId, ProviderImages, RefreshModelsContext, SimpleStreamOptions, TextContent, ToolResultMessage, TranscriptContext, Usage } from "@earendil-works/pi-ai";
-+import type { AnyModel, Api, AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, ClassifierApi, ConstrainedSamplingConfig, ImageApi, ImageContent, JsonValue, Message, Model, OAuthCredentials, OAuthLoginCallbacks, Provider, ProviderClassifier, ProviderHeaders, ProviderId, ProviderImages, RefreshModelsContext, SimpleStreamOptions, TextContent, ToolResultMessage, TranscriptContext, Usage } from "@earendil-works/pi-ai";
- import type { AutocompleteItem, AutocompleteProvider, Component, EditorComponent, EditorTheme, KeyId, OverlayHandle, OverlayOptions, TUI } from "@earendil-works/pi-tui";
+-import type { Api, AssistantMessageEvent, AssistantMessageEventStream, ClassifierApi, ConstrainedSamplingConfig, ImageApi, ImageContent, JsonValue, Message, Model, OAuthCredentials, OAuthLoginCallbacks, Provider, ProviderClassifier, ProviderHeaders, ProviderId, ProviderImages, RefreshModelsContext, SimpleStreamOptions, TextContent, ToolResultMessage, TranscriptContext, Usage } from "@earendil-works/pi-ai";
++import type { Api, AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, ClassifierApi, ConstrainedSamplingConfig, ImageApi, ImageContent, JsonValue, Message, Model, OAuthCredentials, OAuthLoginCallbacks, Provider, ProviderClassifier, ProviderHeaders, ProviderId, ProviderImages, RefreshModelsContext, SimpleStreamOptions, TextContent, ToolResultMessage, TranscriptContext, Usage } from "@earendil-works/pi-ai";
+ import type { AutocompleteItem, AutocompleteProvider, Component, EditorComponent, EditorTheme, Keybinding, KeyId, OverlayHandle, OverlayOptions, ProgramStatus, TUI } from "@earendil-works/pi-tui";
  import type { Static, TSchema } from "typebox";
  import type { Theme } from "../../modes/interactive/theme/theme.ts";
-@@ -24,7 +24,7 @@
- import type { ModelRegistry } from "../model-registry.ts";
+@@ -25,7 +25,7 @@
  import type { ScopedModel } from "../model-resolver.ts";
- import type { BranchSummaryEntry, CompactionEntry, ContextEditEntry, CustomEntry, ProjectedSessionEntry, ReadonlySessionManager, SessionEntry, SessionManager } from "../session-manager.ts";
+ import type { ProviderModelConfig } from "../provider-composer.ts";
+ import type { BranchSummaryEntry, CompactionEntry, ContextEditEntry, CustomEntry, ProjectedSessionEntry, ReadonlySessionManager, SessionEntry, SessionManager, UsageEntry } from "../session-manager.ts";
 -import type { Settings } from "../settings-manager.ts";
 +import type { Settings, ThinkingDisplayMode } from "../settings-manager.ts";
  import type { SlashCommandInfo } from "../slash-commands.ts";
  import type { SourceInfo } from "../source-info.ts";
  import type { BuildSystemPromptOptions, NormalizedBuildSystemPromptOptions } from "../system-prompt.ts";
-@@ -62,6 +62,22 @@
+@@ -68,6 +68,22 @@
      /** Frame interval in milliseconds for animated indicators. */
      intervalMs?: number;
  }
@@ -55,7 +55,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
  /** Wrap the current autocomplete provider with additional behavior. */
  export type AutocompleteProviderFactory = (current: AutocompleteProvider) => AutocompleteProvider;
  export type EditorFactory = (tui: TUI, theme: EditorTheme, keybindings: KeybindingsManager) => EditorComponent;
-@@ -97,6 +113,8 @@
+@@ -114,6 +130,8 @@
      setWorkingIndicator(options?: WorkingIndicatorOptions): void;
      /** Set the label shown for hidden thinking blocks. Call with no argument to restore default. */
      setHiddenThinkingLabel(label?: string): void;
@@ -67,7 +67,7 @@ diff --git a/dist/core/extensions/types.d.ts b/dist/core/extensions/types.d.ts
 diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
 --- a/dist/core/session-manager.js
 +++ b/dist/core/session-manager.js
-@@ -789,7 +789,8 @@
+@@ -820,7 +820,8 @@
       * first assistant reply) keeps the prompt on disk if the first turn never completes (#10000).
       */
      _hasConversation() {
@@ -80,38 +80,29 @@ diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
 diff --git a/dist/core/settings-manager.d.ts b/dist/core/settings-manager.d.ts
 --- a/dist/core/settings-manager.d.ts
 +++ b/dist/core/settings-manager.d.ts
-@@ -91,6 +91,7 @@
-     prompts?: string[];
-     themes?: string[];
- };
+@@ -20,6 +20,7 @@
+  * `-name` removes one. Other entries are ignored.
+  */
+ export declare function applyToolModifiers(base: readonly string[], entries: readonly string[]): string[];
 +export type ThinkingDisplayMode = "auto" | "expanded" | "hidden";
- export interface Settings {
-     lastChangelogVersion?: string;
-     defaultProvider?: string;
-@@ -105,6 +106,7 @@
-     branchSummary?: BranchSummarySettings;
-     retry?: RetrySettings;
-     hideThinkingBlock?: boolean;
-+    thinkingDisplayMode?: ThinkingDisplayMode;
-     showCacheMissNotices?: boolean;
-     externalEditor?: string;
-     shellPath?: string;
-@@ -285,9 +287,11 @@
+ export type SettingsScope = "global" | "project";
+ export interface SettingsManagerCreateOptions {
+     projectTrusted?: boolean;
+@@ -161,8 +162,10 @@
      };
      getWebSocketConnectTimeoutMs(): number | undefined;
      getHideThinkingBlock(): boolean;
 +    getThinkingDisplayMode(): ThinkingDisplayMode;
-     getShowCacheMissNotices(): boolean;
      getExternalEditorCommand(): string;
      setHideThinkingBlock(hide: boolean): void;
 +    setThinkingDisplayMode(mode: ThinkingDisplayMode): void;
-     setShowCacheMissNotices(show: boolean): void;
      getShellPath(): string | undefined;
      setShellPath(path: string | undefined): void;
+     getQuietStartup(): QuietStartup;
 diff --git a/dist/core/settings-manager.js b/dist/core/settings-manager.js
 --- a/dist/core/settings-manager.js
 +++ b/dist/core/settings-manager.js
-@@ -260,6 +260,12 @@
+@@ -284,6 +284,12 @@
              settings.steeringMode = settings.queueMode;
              delete settings.queueMode;
          }
@@ -124,11 +115,11 @@ diff --git a/dist/core/settings-manager.js b/dist/core/settings-manager.js
          // Migrate legacy websockets boolean -> transport enum
          if (!("transport" in settings) && typeof settings.websockets === "boolean") {
              settings.transport = settings.websockets ? "websocket" : "sse";
-@@ -696,7 +702,17 @@
+@@ -763,7 +769,18 @@
          return parseTimeoutSetting(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs");
      }
      getHideThinkingBlock() {
--        return this.settings.hideThinkingBlock ?? false;
+-        return this.settings.hideThinkingBlock ?? SETTINGS_DEFAULTS.hideThinkingBlock;
 +        return this.getThinkingDisplayMode() === "hidden";
 +    }
 +    getThinkingDisplayMode() {
@@ -140,10 +131,11 @@ diff --git a/dist/core/settings-manager.js b/dist/core/settings-manager.js
 +            return this.settings.hideThinkingBlock ? "hidden" : "expanded";
 +        }
 +        return "auto";
++
      }
-     getShowCacheMissNotices() {
-         return this.settings.showCacheMissNotices ?? false;
-@@ -713,7 +729,15 @@
+     getExternalEditorCommand() {
+         const configuredEditor = this.settings.externalEditor;
+@@ -777,7 +794,15 @@
          return process.platform === "win32" ? "notepad" : "nano";
      }
      setHideThinkingBlock(hide) {
@@ -160,6 +152,28 @@ diff --git a/dist/core/settings-manager.js b/dist/core/settings-manager.js
          this.markModified("hideThinkingBlock");
          this.save();
      }
+diff --git a/dist/core/settings-schema.d.ts b/dist/core/settings-schema.d.ts
+--- a/dist/core/settings-schema.d.ts
++++ b/dist/core/settings-schema.d.ts
+@@ -118,6 +118,7 @@
+         }>>;
+         maxDelayMs: Type.TOptional<Type.TNumber>;
+     }>>;
++    thinkingDisplayMode: Type.TOptional<Type.TUnion<[Type.TLiteral<"auto">, Type.TLiteral<"expanded">, Type.TLiteral<"hidden">]>>;
+     hideThinkingBlock: Type.TOptional<Type.TBoolean>;
+     externalEditor: Type.TOptional<Type.TString>;
+     shellPath: Type.TOptional<Type.TString>;
+diff --git a/dist/core/settings-schema.js b/dist/core/settings-schema.js
+--- a/dist/core/settings-schema.js
++++ b/dist/core/settings-schema.js
+@@ -183,6 +183,7 @@
+     compaction: Type.Optional(CompactionSettingsSchema),
+     branchSummary: Type.Optional(BranchSummarySettingsSchema),
+     retry: Type.Optional(RetrySettingsSchema),
++    thinkingDisplayMode: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("expanded"), Type.Literal("hidden")])),
+     hideThinkingBlock: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.hideThinkingBlock })),
+     externalEditor: Type.Optional(Type.String({ description: "Command for Ctrl+G external editor; takes precedence over VISUAL and EDITOR." })),
+     shellPath: Type.Optional(Type.String({
 diff --git a/dist/index.d.ts b/dist/index.d.ts
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
@@ -167,8 +181,8 @@ diff --git a/dist/index.d.ts b/dist/index.d.ts
  export type { CacheWarmingDecision, CacheWarmingStatus } from "./core/cache-warmer.ts";
  export { type BranchPreparation, type BranchSummaryResult, type CollectEntriesResult, type CompactionResult, type CutPointResult, calculateContextTokens, collectEntriesForBranchSummary, compact, DEFAULT_COMPACTION_SETTINGS, estimateTokens, type FileOperations, findCutPoint, findTurnStartIndex, type GenerateBranchSummaryOptions, generateBranchSummary, generateSummary, generateSummaryWithUsage, getLastAssistantUsage, prepareBranchEntries, serializeConversation, shouldCompact, } from "./core/compaction/index.ts";
  export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
--export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
-+export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownTransformContext, MarkdownTransformer, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRenderResultOptions, ToolResultEvent, TransientAssistantStream, TransientAssistantStreamOptions, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
+-export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PendingNamespace, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, SystemPromptModel, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UsageRecord, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
++export type { AfterProviderResponseEvent, AgentActivityOutcome, AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentEndEvent, AgentSettledEvent, AgentStartEvent, AgentToolResult, AgentToolUpdateCallback, AppKeybinding, AutocompleteProviderFactory, BashToolCallEvent, BeforeAgentStartCustomEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, BeforeAgentStartUserEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent, BeforeProviderRequestEventResult, BoundaryContextPreview, BoundaryResult, BoundaryState, BuildSystemPromptOptions, CacheWarmingDecisionEvent, CacheWarmingDecisionEventResult, CompactionEntryDraft, CompactOptions, ContextEditEntryDraft, ContextEvent, ContextEventResult, ContextUsage, ContextWithSystemEvent, CustomEntryDraft, CustomMessageEntryDraft, CustomToolCallEvent, EditToolCallEvent, EntryRenderer, EntryRenderOptions, ExecOptions, ExecResult, ExecuteToolOptions, Extension, ExtensionActions, ExtensionAPI, ExtensionCommandContext, ExtensionCommandContextActions, ExtensionContext, ExtensionContextActions, ExtensionError, ExtensionEvent, ExtensionFactory, ExtensionFlag, ExtensionHandler, ExtensionRuntime, ExtensionShortcut, ExtensionToolContext, ExtensionUIContext, ExtensionUIDialogOptions, ExtensionVirtualModel, ExtensionWidgetOptions, FindToolCallEvent, GrepToolCallEvent, InlineExtension, InputEvent, InputEventResult, InputSource, KeybindingHints, KeybindingsManager, LoadExtensionsResult, LsToolCallEvent, MarkdownMessageType, MarkdownTransformContext, MarkdownTransformer, MarkdownTransformerOptions, MarkdownTransformerRegistration, McpServersChangeEvent, MessageEndEvent, MessageEndEventResult, MessageRenderer, MessageRenderOptions, MessageStartEvent, MessageUpdateEvent, ModelSelectEvent, ModelSelectSource, NormalizedBuildSystemPromptOptions, PendingNamespace, PowerShellToolCallEvent, ProjectTrustContext, ProjectTrustEvent, ProjectTrustEventDecision, ProjectTrustEventResult, ProjectTrustHandler, ProviderConfig, ProviderModelConfig, ProviderStreamEvent, ReadToolCallEvent, RegisteredCommand, RegisteredTool, ResolvedCommand, ResourcesDiscoverEvent, ResourcesDiscoverResult, SessionBeforeCompactEvent, SessionBeforeCompactResult, SessionBeforeForkEvent, SessionBeforeForkResult, SessionBeforeSwitchEvent, SessionBeforeSwitchResult, SessionBeforeTreeEvent, SessionBeforeTreeResult, SessionBoundaryDraft, SessionCompactEvent, SessionCompactFailedEvent, SessionInfoChangedEvent, SessionShutdownEvent, SessionStartEvent, SessionTreeEvent, SlashCommandInfo, SlashCommandSource, SourceInfo, SystemPromptModel, TerminalInputHandler, ThinkingLevelSelectEvent, ToolAnnotations, ToolCallEvent, ToolCallEventResult, ToolDefinition, ToolExecutionEndEvent, ToolExecutionMode, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExposure, ToolInfo, ToolLoadout, ToolLoadoutChanges, ToolNamespace, ToolRendererResolver, ToolRenderers, ToolRenderResultOptions, ToolResultEvent, ToolResultEventResult, TransientAssistantStream, TransientAssistantStreamOptions, TurnEndEvent, TurnEndEventResult, TurnStartEvent, UIPromptEndEvent, UIPromptKind, UIPromptStartEvent, UsageRecord, UserBashEvent, UserBashEventResult, WidgetPlacement, WorkingIndicatorOptions, WriteToolCallEvent, } from "./core/extensions/index.ts";
  export { createExtensionRuntime, defineTool, discoverAndLoadExtensions, ExtensionRunner, isBashToolResult, isEditToolResult, isFindToolResult, isGrepToolResult, isLsToolResult, isPowerShellToolResult, isReadToolResult, isToolCallEventType, isWriteToolResult, wrapRegisteredTool, wrapRegisteredTools, } from "./core/extensions/index.ts";
  export type { ReadonlyFooterDataProvider } from "./core/footer-data-provider.ts";
  export type { RegisteredMcpServer } from "./core/mcp-servers.ts";
@@ -201,12 +215,12 @@ diff --git a/dist/modes/interactive/components/assistant-message.d.ts b/dist/mod
      private markdownTheme;
      private hiddenThinkingLabel;
      private outputPad;
-@@ -15,9 +19,14 @@
-     private hasToolCalls;
-     private isStreaming;
+@@ -19,9 +23,14 @@
      private thinkingVisibilityOverrides;
--    constructor(message?: AssistantMessage, hideThinkingBlock?: boolean, markdownTheme?: MarkdownTheme, hiddenThinkingLabel?: string, outputPad?: number, markdownTransformers?: readonly MarkdownTransformer[]);
-+    constructor(message?: AssistantMessage, hideThinkingBlock?: boolean, markdownTheme?: MarkdownTheme, hiddenThinkingLabel?: string, outputPad?: number, markdownTransformers?: readonly MarkdownTransformer[], thinkingDisplayMode?: ThinkingDisplayMode, completedThinkingLabel?: string);
+     private markdownSlots;
+     private zoneLines?;
+-    constructor(message?: AssistantMessage, hideThinkingBlock?: boolean, markdownTheme?: MarkdownTheme, hiddenThinkingLabel?: string, outputPad?: number, markdownTransformers?: readonly MarkdownTransformer[], messageId?: string, timestamp?: string);
++    constructor(message?: AssistantMessage, hideThinkingBlock?: boolean, markdownTheme?: MarkdownTheme, hiddenThinkingLabel?: string, outputPad?: number, markdownTransformers?: readonly MarkdownTransformer[], thinkingDisplayMode?: ThinkingDisplayMode, completedThinkingLabel?: string, messageId?: string, timestamp?: string);
      invalidate(): void;
      setHideThinkingBlock(hide: boolean): void;
 +    setThinkingDisplayMode(mode: ThinkingDisplayMode): void;
@@ -216,7 +230,7 @@ diff --git a/dist/modes/interactive/components/assistant-message.d.ts b/dist/mod
 +    setCompletedThinkingLabel(label: string): void;
      setHiddenThinkingLabel(label: string): void;
      setOutputPad(padding: number): void;
-     render(width: number): string[];
+     render(width: number): readonly string[];
 diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes/interactive/components/assistant-message.js
 --- a/dist/modes/interactive/components/assistant-message.js
 +++ b/dist/modes/interactive/components/assistant-message.js
@@ -230,12 +244,12 @@ diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes
      markdownTheme;
      hiddenThinkingLabel;
      outputPad;
-@@ -18,9 +21,11 @@
-     hasToolCalls = false;
-     isStreaming = false;
+@@ -22,9 +25,11 @@
      thinkingVisibilityOverrides = new Map();
--    constructor(message, hideThinkingBlock = false, markdownTheme = getMarkdownTheme(), hiddenThinkingLabel = "Thinking...", outputPad = 1, markdownTransformers = []) {
-+    constructor(message, hideThinkingBlock = false, markdownTheme = getMarkdownTheme(), hiddenThinkingLabel = "Thinking...", outputPad = 1, markdownTransformers = [], thinkingDisplayMode = hideThinkingBlock ? "hidden" : "expanded", completedThinkingLabel = "Thinking complete · Ctrl+T to expand") {
+     markdownSlots = [];
+     zoneLines;
+-    constructor(message, hideThinkingBlock = false, markdownTheme = getMarkdownTheme(), hiddenThinkingLabel = "Thinking...", outputPad = 1, markdownTransformers = [], messageId, timestamp) {
++    constructor(message, hideThinkingBlock = false, markdownTheme = getMarkdownTheme(), hiddenThinkingLabel = "Thinking...", outputPad = 1, markdownTransformers = [], thinkingDisplayMode = hideThinkingBlock ? "hidden" : "expanded", completedThinkingLabel = "Thinking complete · Ctrl+T to expand", messageId, timestamp) {
          super();
          this.hideThinkingBlock = hideThinkingBlock;
 +        this.thinkingDisplayMode = thinkingDisplayMode;
@@ -243,7 +257,7 @@ diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes
          this.markdownTheme = markdownTheme;
          this.hiddenThinkingLabel = hiddenThinkingLabel;
          this.outputPad = outputPad;
-@@ -40,10 +45,36 @@
+@@ -46,10 +51,36 @@
      }
      setHideThinkingBlock(hide) {
          this.hideThinkingBlock = hide;
@@ -280,7 +294,7 @@ diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes
      }
      setHiddenThinkingLabel(label) {
          this.hiddenThinkingLabel = label;
-@@ -88,6 +119,7 @@
+@@ -118,6 +149,7 @@
              }
              else if (content.type === "thinking") {
                  const thinkingBlocks = [];
@@ -288,7 +302,7 @@ diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes
                  for (; i < message.content.length; i++) {
                      const thinkingContent = message.content[i];
                      if (thinkingContent.type !== "thinking") {
-@@ -96,6 +128,7 @@
+@@ -126,6 +158,7 @@
                      const thinking = thinkingContent.thinking.trim();
                      if (thinking) {
                          thinkingBlocks.push(thinking);
@@ -296,19 +310,25 @@ diff --git a/dist/modes/interactive/components/assistant-message.js b/dist/modes
                      }
                  }
                  i--;
-@@ -108,9 +141,12 @@
-                     .slice(i + 1)
-                     .some((c) => (c.type === "text" && c.text.trim()) || (c.type === "thinking" && c.thinking.trim()));
+@@ -133,14 +166,17 @@
+                     continue;
+                 }
                  const runIndex = thinkingRunIndex++;
 -                const hidden = this.thinkingVisibilityOverrides.get(runIndex) ?? this.hideThinkingBlock;
 +                const autoCollapsed = this.thinkingDisplayMode === "auto" &&
 +                    (!this.isStreaming || thinkingBlockIndexes.every((index) => this.completedThinkingBlocks.has(index)));
 +                const hidden = this.thinkingVisibilityOverrides.get(runIndex) ?? (this.thinkingDisplayMode === "hidden" || autoCollapsed);
 +                const label = autoCollapsed ? this.completedThinkingLabel : this.hiddenThinkingLabel;
+                 // A hidden run with an empty label renders nothing, including no spacing.
+-                if (hidden && !this.hiddenThinkingLabel.trim()) {
++                if (hidden && !label.trim()) {
+                     continue;
+                 }
+                 const thinking = thinkingBlocks.join("\n\n");
                  const thinkingComponent = hidden
 -                    ? new Text(theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel)), this.outputPad, 0)
 +                    ? new Text(theme.italic(theme.fg("thinkingText", label)), this.outputPad, 0)
-                     : new Markdown(thinkingBlocks.join("\n\n"), this.outputPad, 0, this.markdownTheme, {
+                     : markdownBlock("thinking", thinking, () => new Markdown(thinking, this.outputPad, 0, this.markdownTheme, {
                          color: (text) => theme.fg("thinkingText", text),
                          italic: true,
 diff --git a/dist/modes/interactive/components/settings-selector.d.ts b/dist/modes/interactive/components/settings-selector.d.ts
@@ -318,12 +338,12 @@ diff --git a/dist/modes/interactive/components/settings-selector.d.ts b/dist/mod
  import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
  import { type Model, type Transport } from "@earendil-works/pi-ai";
  import { Container, type ScrollViewScrollbar, SettingsList, type WheelScrollLines } from "@earendil-works/pi-tui";
--import { type CacheWarmingMode, type DefaultProjectTrust, type FullscreenExitOutput, type MermaidRenderingMode, type QuietStartup, type TuiMode, type WarningSettings } from "../../../core/settings-manager.ts";
-+import { type ThinkingDisplayMode, type CacheWarmingMode, type DefaultProjectTrust, type FullscreenExitOutput, type MermaidRenderingMode, type QuietStartup, type TuiMode, type WarningSettings } from "../../../core/settings-manager.ts";
+-import { type CacheWarmingMode, type DefaultProjectTrust, type FullscreenExitOutput, type MermaidRenderingMode, type NoticeSettings, type QuietStartup, type SessionShareDestination, type TuiMode, type WarningSettings } from "../../../core/settings-manager.ts";
++import { type ThinkingDisplayMode, type CacheWarmingMode, type DefaultProjectTrust, type FullscreenExitOutput, type MermaidRenderingMode, type NoticeSettings, type QuietStartup, type SessionShareDestination, type TuiMode, type WarningSettings } from "../../../core/settings-manager.ts";
  import { type TerminalTheme } from "../theme/theme.ts";
  export interface SettingsConfig {
      autoCompact: boolean;
-@@ -24,7 +24,9 @@
+@@ -25,7 +25,9 @@
      currentTheme: string;
      terminalTheme: TerminalTheme;
      availableThemes: string[];
@@ -332,9 +352,9 @@ diff --git a/dist/modes/interactive/components/settings-selector.d.ts b/dist/mod
 +    /** @deprecated Use thinkingDisplayMode. */
 +    hideThinkingBlock?: boolean;
      mermaidRenderingMode: MermaidRenderingMode;
-     showCacheMissNotices: boolean;
+     showLinkUrls: boolean;
      collapseChangelog: boolean;
-@@ -62,7 +64,9 @@
+@@ -64,7 +66,9 @@
      onModelThinkingLevelRemove: (provider: string, modelId: string) => void;
      onThemeChange: (theme: string) => void;
      onThemePreview?: (theme: string) => void;
@@ -343,12 +363,12 @@ diff --git a/dist/modes/interactive/components/settings-selector.d.ts b/dist/mod
 +    /** @deprecated Use onThinkingDisplayModeChange. */
 +    onHideThinkingBlockChange?: (hidden: boolean) => void;
      onMermaidRenderingModeChange: (mode: MermaidRenderingMode) => void;
-     onShowCacheMissNoticesChange: (shown: boolean) => void;
+     onShowLinkUrlsChange: (show: boolean) => void;
      onCollapseChangelogChange: (collapsed: boolean) => void;
 diff --git a/dist/modes/interactive/components/settings-selector.js b/dist/modes/interactive/components/settings-selector.js
 --- a/dist/modes/interactive/components/settings-selector.js
 +++ b/dist/modes/interactive/components/settings-selector.js
-@@ -309,10 +309,10 @@
+@@ -338,10 +338,10 @@
              },
              {
                  id: "hide-thinking",
@@ -363,7 +383,7 @@ diff --git a/dist/modes/interactive/components/settings-selector.js b/dist/modes
              },
              {
                  id: "mermaid-rendering",
-@@ -664,7 +664,12 @@
+@@ -699,7 +699,12 @@
                      callbacks.onCacheWarmingModeChange(newValue);
                      break;
                  case "hide-thinking":
@@ -380,7 +400,7 @@ diff --git a/dist/modes/interactive/components/settings-selector.js b/dist/modes
 diff --git a/dist/modes/interactive/interactive-mode.d.ts b/dist/modes/interactive/interactive-mode.d.ts
 --- a/dist/modes/interactive/interactive-mode.d.ts
 +++ b/dist/modes/interactive/interactive-mode.d.ts
-@@ -36,6 +36,8 @@
+@@ -45,6 +45,8 @@
      tuiMode?: TuiMode;
      /** Initial interactive theme setting for this invocation. */
      initialThemeSetting?: string;
@@ -388,8 +408,8 @@ diff --git a/dist/modes/interactive/interactive-mode.d.ts b/dist/modes/interacti
 +    resumeCommandFormatter?: (sessionManager: SessionManager) => string | undefined;
      /** Terminal implementation. Defaults to the current process terminal. */
      terminal?: Terminal;
- }
-@@ -92,6 +94,8 @@
+     /**
+@@ -111,6 +113,8 @@
      private pendingTools;
      private toolOutputExpanded;
      private hideThinkingBlock;
@@ -398,7 +418,7 @@ diff --git a/dist/modes/interactive/interactive-mode.d.ts b/dist/modes/interacti
      private outputPad;
      private readonly mermaidMarkdownTransformer;
      private skillCommands;
-@@ -221,6 +225,10 @@
+@@ -264,6 +268,10 @@
      private setWorkingVisible;
      private setWorkingIndicator;
      private setHiddenThinkingLabel;
@@ -412,7 +432,7 @@ diff --git a/dist/modes/interactive/interactive-mode.d.ts b/dist/modes/interacti
 diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive/interactive-mode.js
 --- a/dist/modes/interactive/interactive-mode.js
 +++ b/dist/modes/interactive/interactive-mode.js
-@@ -288,6 +288,8 @@
+@@ -376,6 +376,8 @@
      toolOutputExpanded = false;
      // Thinking block visibility state
      hideThinkingBlock = false;
@@ -421,7 +441,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
      outputPad = 1;
      mermaidMarkdownTransformer = createMermaidMarkdownTransformer({
          getMode: () => this.settingsManager.getMermaidRenderingMode(),
-@@ -404,8 +406,10 @@
+@@ -508,8 +510,10 @@
          this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);
          this.footerContainer = new Container();
          this.footerContainer.addChild(this.footer);
@@ -434,7 +454,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
          this.outputPad = this.settingsManager.getOutputPad();
          // Register themes from resource loader and initialize
          setRegisteredThemes(this.session.resourceLoader.getThemes().themes);
-@@ -1552,7 +1556,8 @@
+@@ -1736,7 +1740,8 @@
          this.footer.setSession(this.session);
          this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);
          this.footerDataProvider.setCwd(this.sessionManager.getCwd());
@@ -444,7 +464,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
          this.outputPad = this.settingsManager.getOutputPad();
          this.ui.setShowHardwareCursor(this.settingsManager.getShowHardwareCursor());
          const clearOnShrink = this.settingsManager.getClearOnShrink();
-@@ -1806,6 +1811,87 @@
+@@ -2037,6 +2042,87 @@
          }
          this.ui.requestRender();
      }
@@ -532,15 +552,15 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
      /**
       * Set an extension widget (string array or custom component).
       */
-@@ -1866,6 +1952,7 @@
-         }
-         this.ui.hideOverlay();
+@@ -2098,6 +2184,7 @@
+         for (const removeOverlay of [...this.extensionOverlays.values()].reverse())
+             removeOverlay();
          this.clearExtensionTerminalInputListeners();
 +        this.clearTransientAssistantStreams();
          this.setExtensionFooter(undefined);
          this.setExtensionHeader(undefined);
          this.clearExtensionWidgets();
-@@ -2026,6 +2113,7 @@
+@@ -2258,6 +2345,7 @@
              setWorkingVisible: (visible) => this.setWorkingVisible(visible),
              setWorkingIndicator: (options) => this.setWorkingIndicator(options),
              setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
@@ -548,7 +568,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
              setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
              setFooter: (factory) => this.setExtensionFooter(factory),
              setHeader: (factory) => this.setExtensionHeader(factory),
-@@ -2781,7 +2869,7 @@
+@@ -3032,7 +3120,7 @@
                      this.ui.requestRender();
                  }
                  else if (event.message.role === "assistant") {
@@ -557,7 +577,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
                      this.streamingMessage = event.message;
                      this.chatContainer.addChild(this.streamingComponent);
                      this.streamingComponent.updateContent(this.streamingMessage, true);
-@@ -2792,6 +2880,7 @@
+@@ -3043,6 +3131,7 @@
                  if (this.streamingComponent && event.message.role === "assistant") {
                      this.streamingMessage = event.message;
                      this.streamingComponent.updateContent(this.streamingMessage, true);
@@ -565,7 +585,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
                      for (const content of this.streamingMessage.content) {
                          if (content.type === "toolCall") {
                              if (!this.pendingTools.has(content.id)) {
-@@ -2829,6 +2918,7 @@
+@@ -3081,6 +3170,7 @@
                          this.streamingMessage.errorMessage = errorMessage;
                      }
                      this.streamingComponent.updateContent(this.streamingMessage, false);
@@ -573,7 +593,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
                      if (this.streamingMessage.stopReason === "aborted" || this.streamingMessage.stopReason === "error") {
                          if (!errorMessage) {
                              errorMessage = this.streamingMessage.errorMessage || "Error";
-@@ -3068,6 +3158,25 @@
+@@ -3332,6 +3422,25 @@
          this.ui.requestRender();
      }
      addCustomEntryToChat(entry) {
@@ -599,17 +619,17 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
          const renderer = this.session.extensionRunner.getEntryRenderer(entry.customType);
          if (!renderer) {
              return;
-@@ -3152,7 +3261,7 @@
+@@ -3417,7 +3526,7 @@
                  break;
              }
              case "assistant": {
--                const assistantComponent = new AssistantMessageComponent(message, this.hideThinkingBlock, this.getMarkdownThemeWithSettings(), this.hiddenThinkingLabel, this.outputPad, this.getMarkdownTransformers());
-+                const assistantComponent = new AssistantMessageComponent(message, this.hideThinkingBlock, this.getMarkdownThemeWithSettings(), this.hiddenThinkingLabel, this.outputPad, this.getMarkdownTransformers(), this.thinkingDisplayMode);
+-                const assistantComponent = new AssistantMessageComponent(message, this.hideThinkingBlock, this.getMarkdownThemeWithSettings(), this.hiddenThinkingLabel, this.outputPad, this.getMarkdownTransformers(), options?.messageId, options?.timestamp);
++                const assistantComponent = new AssistantMessageComponent(message, this.hideThinkingBlock, this.getMarkdownThemeWithSettings(), this.hiddenThinkingLabel, this.outputPad, this.getMarkdownTransformers(), this.thinkingDisplayMode, undefined, options?.messageId, options?.timestamp);
                  this.chatContainer.addChild(assistantComponent);
                  break;
              }
-@@ -3444,7 +3553,9 @@
-         await this.ui.terminal.drainInput(1000);
+@@ -3746,7 +3855,9 @@
+         this.programResume?.clear();
          this.stop();
          await this.runtimeHost.dispose();
 -        const resumeCommand = formatResumeCommand(this.sessionManager);
@@ -617,9 +637,9 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
 +            ? this.options.resumeCommandFormatter(this.sessionManager)
 +            : formatResumeCommand(this.sessionManager);
          if (resumeCommand) {
-             process.stdout.write(`${chalk.dim("To resume this session:")} ${resumeCommand}\n`);
-         }
-@@ -3682,16 +3793,17 @@
+             // Own line so the command can be selected with a triple-click (#12237).
+             process.stdout.write(`${chalk.dim("To resume this session:")}\n${resumeCommand}\n`);
+@@ -4021,16 +4132,17 @@
      updateThinkingBlockVisibility() {
          for (const child of this.chatContainer.children) {
              if (child instanceof AssistantMessageComponent) {
@@ -641,16 +661,16 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
      }
      async handleOpenExternalEditor() {
          const editorCmd = this.settingsManager.getExternalEditorCommand();
-@@ -3992,7 +4104,7 @@
+@@ -4342,7 +4454,7 @@
                  currentTheme: this.themeController.getThemeSelection() || SYSTEM_THEME_NAME,
                  terminalTheme: this.themeController.getTerminalTheme(),
                  availableThemes: getAvailableThemes(),
 -                hideThinkingBlock: this.hideThinkingBlock,
 +                thinkingDisplayMode: this.thinkingDisplayMode,
                  mermaidRenderingMode: this.settingsManager.getMermaidRenderingMode(),
+                 showLinkUrls: this.settingsManager.getShowLinkUrls(),
                  collapseChangelog: this.settingsManager.getCollapseChangelog(),
-                 enableInstallTelemetry: this.settingsManager.getEnableInstallTelemetry(),
-@@ -4089,9 +4201,10 @@
+@@ -4442,9 +4554,10 @@
                      this.themeController.setThemeSetting(themeSetting);
                  },
                  onThemePreview: (themeName) => this.themeController.preview(themeName),
@@ -664,7 +684,7 @@ diff --git a/dist/modes/interactive/interactive-mode.js b/dist/modes/interactive
                      this.updateThinkingBlockVisibility();
                  },
                  onMermaidRenderingModeChange: (mode) => {
-@@ -5326,7 +5439,8 @@
+@@ -5711,7 +5824,8 @@
              if (chatRestoredBeforeSessionStart) {
                  return;
              }

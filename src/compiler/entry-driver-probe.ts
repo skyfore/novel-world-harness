@@ -54,7 +54,11 @@ export async function probeEntryDriver(entryEngine: WorldEngine, scratch: string
 }): Promise<EntryDriverWitness> {
   // The live turn and this probe must agree on who owns a decision, including pool contention.
   const engine = new WorldEngine(entryEngine.workspaceRoot, await entryEngine.contextForCommit(input.head), undefined, input.actorId);
-  const actorSource = deterministicActorProposalSource(engine, new ActorModelStore(scratch), { excludedActorIds: new Set([input.actorId]) });
+  const filtered = new Set<string>();
+  const actorSource = deterministicActorProposalSource(engine, new ActorModelStore(scratch), {
+    excludedActorIds: new Set([input.actorId]),
+    onFiltered(actor, goal, reason) { if (filtered.size < 16) filtered.add(actor + "/" + goal + " " + reason); },
+  });
   const allowed = (possibility: Pick<Possibility, "kind" | "canonicalEventId" | "sourceActorId">) =>
     !possibility.canonicalEventId && possibility.kind !== "canon-analogue" && possibility.kind !== "player-choice"
     && (possibility.sourceActorId !== input.actorId || possibility.kind === "due-process");
@@ -101,5 +105,5 @@ export async function probeEntryDriver(entryEngine: WorldEngine, scratch: string
     return witness;
   }
   if (incompleteSearches.length) throw new Error(`ENTRY_DRIVER_SEARCH_INCOMPLETE: no witness was established, but actor search exhausted its bound. Stop for host scope review; do not retry unchanged or infer that no driver exists. ${incompleteSearches.join("; ")}`);
-  throw new Error(`ENTRY_DRIVER_UNPROVEN: no material autonomous event committed at the entry cut after excluding ${input.actorId}. Bounded probe: 32 actor candidates and 1 background commit; rejected proposals: ${attempts.flatMap(result => result.rejectedProposals).join(", ") || "none"}. A goal or future canonical event is not a driver witness.`);
+  throw new Error(`ENTRY_DRIVER_UNPROVEN: no material autonomous event committed at the entry cut after excluding ${input.actorId}. Bounded probe: 32 actor candidates and 1 background commit; rejected proposals: ${attempts.flatMap(result => result.rejectedProposals).join(", ") || "none"}; filtered goals: ${[...filtered].join(", ") || "none"}. A goal or future canonical event is not a driver witness.`);
 }

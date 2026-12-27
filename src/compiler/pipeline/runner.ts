@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { z } from "zod";
+import type { AdmissionManifest } from "../cut-admission-schema.js";
 import { PIPELINE_SYSTEM_PROMPT, type StageAgent } from "./agent.js";
 import { PipelineStore, addUsage, emptyUsage, type GateResult, type PipelineRange, type ScopeReceipt } from "./store.js";
 import { pipelineTool, withHostLock } from "./tooling.js";
@@ -17,6 +18,8 @@ export type ScopePlan = { id: string; range: PipelineRange; items: string[]; tit
 export type StageContext = {
   root: string;
   sourceView?: PipelineView;
+  /** Pre-existing replay debt stays attributed to its cut. New regressions are repair targets. */
+  replayBaseline?: AdmissionManifest["replay"];
   sourceId: string;
   /** Prefix compile: only source bytes before this offset are in play. */
   limit: number;

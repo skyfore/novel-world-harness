@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { EvidenceRef, TextAnchor } from "../../world/model.js";
 import { baseStructuralUnits, type SourceStructureManifest } from "../structure.js";
@@ -13,6 +14,16 @@ export type WindowUnit = { label: string; unitId: string; startByte: number; end
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 const slice = (bytes: Uint8Array, range: ByteRange) => decoder.decode(bytes.subarray(range.startByte, range.endByte));
+/** Read an explicit frozen citation only when it still matches the supplied prefix. */
+export function verifiedPassage(bytes: Uint8Array, ref: EvidenceRef) {
+  const { startByte, endByte, quoteHash } = ref.span;
+  if (ref.strength !== "explicit" || startByte === undefined || endByte === undefined
+    || startByte < 0 || endByte <= startByte || endByte > bytes.length) return;
+  const selected = bytes.subarray(startByte, endByte);
+  if (createHash("sha256").update(selected).digest("hex") !== quoteHash) return;
+  return decoder.decode(selected).trim() || undefined;
+}
+
 export const unitLabel = (ordinal: number) => `u${String(ordinal).padStart(4, "0")}`;
 
 // Pipeline views are immutable snapshots. Reuse the ordered leaves for each

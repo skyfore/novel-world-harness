@@ -7,7 +7,7 @@ import { resolveActionInvocation } from "./action-ontology.js";
 import { contentHash } from "./canonical.js";
 import { capacityUseIssues, incapacityOnsets, incapacityRecoveries, validateIncapacityChanges } from "./process-capacity.js";
 import { materializeProcessProposal } from "./process-ontology.js";
-import { validateSemanticEffect } from "./semantic-effect.js";
+import { effectsByEvent, validateSemanticEffect } from "./semantic-effect.js";
 import { deriveEntryCut, type EntryCut } from "./entry-cut.js";
 import { canonTimelineProjectionIssues, cutIdFor, openingTimelineIndex, timelineGroupStart, timelineIndex, type CanonTimeline } from "./canon-timeline.js";
 import { timeAdvanceInDays } from "./time.js";
@@ -250,8 +250,16 @@ function seedForEntry(
     const entities = new Map(bundle.canonical.entities.map(entity => [entity.id, entity]));
     const rules = new Map(bundle.canonical.rules.map(rule => [rule.id, rule]));
     const actions = new Map((bundle.canonical.actionSchemas ?? []).map(action => [action.id, action]));
+    const byEvent = effectsByEvent(bundle.canonical.semanticEffects ?? []);
+    const meaningCatalog = {
+      goals: new Map((bundle.canonical.goals ?? []).map(item => [item.id, item])),
+      normTemplates: new Map((bundle.canonical.normTemplates ?? []).map(item => [item.id, item])),
+      entities, events: new Map(bundle.canonical.events.map(item => [item.id, item])), actionSchemas: actions, processTemplates: templates,
+      eventExecutions: new Map((bundle.canonical.eventExecutions ?? []).map(item => [item.id, item])),
+      eventParticipations: new Map((bundle.canonical.eventParticipations ?? []).map(item => [item.id, item])),
+    };
     const recoveryBindings = (bundle.canonical.eventExecutions ?? []).filter(binding => binding.processRecoveries?.length);
-    const recoveryIssues = validateEventExecutions(recoveryBindings, { entities, events: new Map(bundle.canonical.events.map(event => [event.id, event])), actionSchemas: actions, processTemplates: templates, participations: bundle.canonical.eventParticipations });
+    const recoveryIssues = validateEventExecutions(recoveryBindings, { ...meaningCatalog, participations: bundle.canonical.eventParticipations });
     if (recoveryIssues.length) throw new Error(recoveryIssues.map(issue => `${issue.code}: ${issue.message}`).join("; "));
     const registry = new StateSchemaRegistry(DEFAULT_STATE_FIELDS);
     let processState = emptyProcessState(contentHash(cut));
@@ -271,12 +279,8 @@ function seedForEntry(
         const capacityIssues = capacityUseIssues({ actorId: binding.actorId }, processState, processState, templates);
         if (resolved.issues.length || capacityIssues.length || [...event.preconditions, ...resolved.preconditions].some(predicate => evaluatePredicateTruth(before, predicate, registry) !== "true")) throw new Error("PROCESS_RECOVERY_PRECONDITION_UNPROVEN: Entry recovery action is not executable at its original cut; stop for source review.");
       }
-      const effects = (bundle.canonical.semanticEffects ?? []).filter(effect => effect.canonicalEventId === event.id);
-      const issues = effects.flatMap(effect => validateSemanticEffect(effect, {
-        entities: new Map(bundle.canonical.entities.map(entity => [entity.id, entity])), events: new Map(bundle.canonical.events.map(item => [item.id, item])),
-        processTemplates: templates, eventExecutions: new Map((bundle.canonical.eventExecutions ?? []).map(item => [item.id, item])), actionSchemas: new Map((bundle.canonical.actionSchemas ?? []).map(item => [item.id, item])),
-        eventParticipations: new Map((bundle.canonical.eventParticipations ?? []).map(item => [item.id, item])),
-      }));
+      const effects = byEvent.get(event.id) ?? [];
+      const issues = effects.flatMap(effect => validateSemanticEffect(effect, meaningCatalog));
       if (issues.length) throw new Error(issues.map(issue => `${issue.code}: ${issue.message}`).join("; "));
       if (effects.some(effect => effect.lowering.status === "unmapped")) throw new Error("SEMANTIC_EFFECT_UNMAPPED: Entry history contains an unsupported mechanism; preserve source and stop for host compilation.");
       const onsets = incapacityOnsets(effects, new Set([event.id]), templates);

@@ -337,7 +337,15 @@ export function evaluateCharacterGoal(
   const identityIssues = input.entities ? identityConsumptionIssues(goal, input.entities, new Map(DEFAULT_STATE_FIELDS.map(s => [s.key, s])), input.identityCatalog) : [];
   if (identityIssues.length) return { active: false, complete: false, expired: false, reasons: identityIssues.map(i => `${i.code}: ${i.message}`) };
   const complete = Boolean(goal.completion?.length && goal.completion.every((predicate) => evaluatePredicate(input.state, predicate)));
-  const expired = Boolean(goal.expiry?.some((predicate) => evaluatePredicate(input.state, predicate)));
+  // An event-relative expiry with no delay is settled by the branch's
+  // realized prefix. Calendar comparison cannot order a relative label.
+  const expired = Boolean(goal.expiry?.some(predicate => {
+    if (predicate.op === "story-time-at-or-after" && predicate.time.kind === "relative"
+      && !predicate.time.offset && (predicate.time.relation === "during" || predicate.time.relation === "after")) {
+      return input.realizedCanonicalEventIds?.has(predicate.time.anchorEventId) === true;
+    }
+    return evaluatePredicate(input.state, predicate);
+  }));
   if (complete) reasons.push("completion conditions are satisfied");
   if (expired) reasons.push("an expiry condition is satisfied");
   const missingKnowledge = goal.requiresKnowledge.filter((claimId) => !input.knownClaimIds.has(claimId));
@@ -579,6 +587,8 @@ export type ActorProposalSource = (input: {
 
 export type DeterministicActorProposalOptions = {
   excludedActorIds?: ReadonlySet<string>;
+  /** Host-only diagnostics for failed entry probes. Never sent to a player. */
+  onFiltered?: (actorId: string, goalId: string, reason: string) => void;
   /** Additional host selection constraints, checked after engine validation but
    * before actor deduplication. Rejections share the original preview budget. */
   acceptCandidate?: (candidate: ActorProposalCandidate, preview: CommitProposalResult) => boolean | Promise<boolean>;
@@ -628,7 +638,13 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
       const actions = [goal.candidateAction, ...(goal.actionPatterns ?? [])].map(action =>
         action && action.preconditions.every(p => evaluatePredicate(state, p)) && actorActionHasMaterialEffect(action)
           && (!remote || independentWork(goal, action, state, context)) ? action : undefined);
-      if (!actions.some(Boolean)) continue;
+      if (!actions.some(Boolean)) {
+        if (!options.onFiltered) continue;
+        const patterns = [goal.candidateAction, ...(goal.actionPatterns ?? [])].filter(action => action !== undefined);
+        options.onFiltered?.(goal.actorId, goal.id, !patterns.length ? "no compiled action"
+          : !patterns.some(actorActionHasMaterialEffect) ? "no material effect" : "unmet action preconditions or locality");
+        continue;
+      }
       const experiencedCanonicalEventIds = experiencedCanonicalEvents(actorHistory, goal.actorId, context.events);
       let known = knowledgeByActor.get(goal.actorId);
       if (!known) {
@@ -642,18 +658,32 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
         experiencedCanonicalEventIds,
         storyTime: state.logicalTime.storyTime,
       });
-      if (!activation.active || !goalSupportedInCurrentPhase(goal, actorHistory, goal.actorId)) continue;
+      if (!activation.active || !goalSupportedInCurrentPhase(goal, actorHistory, goal.actorId)) {
+        options.onFiltered?.(goal.actorId, goal.id, activation.reasons.join(", ") || "no evidence in current phase");
+        continue;
+      }
       for (const [actionIndex, action] of actions.entries()) {
         if (!action) continue;
         const reacting = initiatingActorId && !remote;
         if (reacting && !actorActionIsLocal(action, goal.actorId, initiatingActorId, localActors, state, context.entities)) continue;
         const spokenUtterances = conditionalExpressionUtterances(goal, actionIndex, context, projection);
-        if (!spokenUtterances) continue;
+        if (!spokenUtterances) {
+          options.onFiltered?.(goal.actorId, goal.id, "expression conditions not satisfied");
+          continue;
+        }
         const speechEnvelope = conditionalSpeechEnvelope(spokenUtterances, context, projection);
         if (reacting && !localActors.has(goal.actorId) && !speechEnvelope) continue;
         const actionParticipants = action.participants ?? (reacting ? goal.targetIds ?? (responseTo ? [initiatingActorId] : []) : []);
+        // Scene presence enumerates people. A request also needs its item role,
+        // even though referencing an unmet need proves no physical possession.
+        const referencedNeed = (id: string) => context.entities.get(id)?.kind === "artifact" && action.action?.lane === "schema-bound"
+          && action.proposedDelta.operations.length === 1
+          && action.preconditions.some(p => p.op === "entity-in" && p.entityId === goal.actorId
+            && p.field === "character.resourceNeeds" && p.member === id)
+          && action.proposedDelta.operations.every(op => op.op === "add-member" && op.entityId === goal.actorId
+            && op.field === "character.resourceRequests" && op.member === id);
         const participants = [...new Set([goal.actorId, ...actionParticipants])]
-          .filter(id => !reacting || id === goal.actorId || localActors.has(id) || id === initiatingActorId);
+          .filter(id => !reacting || id === goal.actorId || localActors.has(id) || id === initiatingActorId || referencedNeed(id));
         const proposalId = `goal-${contentHash({ goalId: goal.id, actionIndex, branchId, commitId }).slice(0, 24)}`;
         const progress: NarrativeProgress = {
           version: 1,
@@ -699,7 +729,7 @@ export function deterministicActorProposalSource(engine: WorldEngine, actors: Ac
         });
       }
     }
-    return selectExecutableActorCandidates(engine, candidates, maxActors, options.acceptCandidate);
+    return selectExecutableActorCandidates(engine, candidates, maxActors, options);
   };
 }
 
@@ -770,7 +800,7 @@ export class ActorAlternativeBudgetError extends Error {
 
 /** Rank legal alternatives, with a bounded read-only engine search before actor deduplication. */
 async function selectExecutableActorCandidates(engine: WorldEngine, candidates: readonly ActorProposalCandidate[], maxActors: number | undefined,
-  acceptCandidate?: DeterministicActorProposalOptions["acceptCandidate"]): Promise<ActorProposalCandidate[]> {
+  { acceptCandidate, onFiltered }: DeterministicActorProposalOptions): Promise<ActorProposalCandidate[]> {
   const limit = maxActors ?? 32;
   if (!Number.isInteger(limit) || limit < 0 || limit > 32) throw new Error("Actor source maxActors must be an integer between 0 and 32");
   const selected: ActorProposalCandidate[] = [], seen = new Set<string>();
@@ -789,10 +819,13 @@ async function selectExecutableActorCandidates(engine: WorldEngine, candidates: 
     previews++;
     const result = await engine.previewProposal(candidate.proposal);
     if (!result.report.accepted) {
-      rejected.push(`${candidate.proposal.proposalId}[${result.report.errors.map(issue => issue.code).join("|")}]`);
+      const reason = result.report.errors.map(issue => issue.code).join("|");
+      onFiltered?.(actorId, candidate.goalId, reason);
+      rejected.push(`${candidate.proposal.proposalId}[${reason}]`);
       continue;
     }
     if (acceptCandidate && !await acceptCandidate(candidate, result)) {
+      onFiltered?.(actorId, candidate.goalId, "host selection constraint");
       rejected.push(`${candidate.proposal.proposalId}[HOST_SELECTION_CONSTRAINT]`);
       continue;
     }

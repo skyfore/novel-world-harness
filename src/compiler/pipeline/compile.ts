@@ -3,7 +3,10 @@ import type { SourceDocument } from "../../storage/workspace-store.js";
 import type { StageAgent } from "./agent.js";
 import { censusStage } from "./census.js";
 import { checkPipelineClosure, type PipelineClosure } from "./closure.js";
-import { gapsStage } from "./gaps.js";
+import { executionGaps, gapsStage } from "./gaps.js";
+import { repairExecution } from "./execution-repair.js";
+import { loadPipelineView, type PipelineView } from "./view.js";
+import { inspectCanonicalReplay } from "../cut-admission.js";
 import { identityStage } from "./identity.js";
 import { observationStage } from "./observation.js";
 import { openingStage } from "./opening.js";
@@ -19,7 +22,7 @@ import { worldStage } from "./world.js";
  * source → life → census → observation → identity → scenes → world → roster → opening → closure
  * then archive / admit and the certification track, driven by compile-novel.
  */
-export const PIPELINE_VERSION = 61 as const;
+export const PIPELINE_VERSION = 62 as const;
 export const PIPELINE_STAGE_ORDER = ["life", "census", "observation", "identity", "scenes", "world", "roster", "opening"] as const satisfies readonly PipelineModelStage[];
 
 export const STAGE_DEFINITIONS: Record<PipelineModelStage, StageDefinition> = {
@@ -60,16 +63,41 @@ export async function pipelineContext(options: PipelineOptions): Promise<StageCo
 
 export async function runPipelineStage(options: PipelineOptions, stage: PipelineModelStage, scopeIds?: readonly string[]): Promise<StageRunSummary> {
   const ctx = await pipelineContext(options);
+  if (stage === "gaps" && !scopeIds) return (await gapRound(ctx)).summary;
   return runStage(STAGE_DEFINITIONS[stage], ctx, scopeIds ? { scopeIds } : {});
+}
+
+async function gapRound(ctx: StageContext, replayBaseline?: StageContext["replayBaseline"]) {
+  const repair = async (view: PipelineView) => {
+    ctx.signal?.throwIfAborted();
+    for (const issue of await repairExecution(ctx, view)) ctx.report("Execution repair: " + issue);
+  };
+  const before = await loadPipelineView(ctx.root, ctx.sourceId);
+  const replay = inspectCanonicalReplay(before.bundle);
+  replayBaseline ??= replay;
+  await repair(before);
+  const summary = await runStage(gapsStage, { ...ctx, replayBaseline });
+  // Even a held scope can have committed a new effect. Check the actual
+  // resulting prefix, including the final round where there was no progress.
+  await repair(await loadPipelineView(ctx.root, ctx.sourceId));
+  const after = await loadPipelineView(ctx.root, ctx.sourceId);
+  const current = inspectCanonicalReplay(after.bundle);
+  ctx.report(`Canonical replay before/after repairs: ${replay.limitIndex}/${before.bundle.canonical.events.length} → ${current.limitIndex}/${after.bundle.canonical.events.length}` +
+    (current.failure ? " " + current.failure : ""));
+  const planned = new Set(after.receipts.filter(r => r.stage === "gaps" && r.status === "held").flatMap(r => r.items));
+  const changed = !summary.completed.length && (await executionGaps(after, ctx.limit, undefined, replayBaseline)).some(item => !planned.has(item.key));
+  return { summary, changed, replayBaseline };
 }
 
 /** Run the gap loop until a round makes no progress (every remaining item is held or answered). */
 export async function runGapLoop(options: PipelineOptions, maxRounds = 5): Promise<StageRunSummary[]> {
   const rounds: StageRunSummary[] = [];
+  let baseline: StageContext["replayBaseline"];
   for (let round = 0; round < maxRounds; round += 1) {
-    const summary = await runPipelineStage(options, "gaps");
+    const { summary, changed, replayBaseline } = await gapRound(await pipelineContext(options), baseline);
+    baseline = replayBaseline;
     rounds.push(summary);
-    if (!summary.completed.length) break;
+    if (!summary.completed.length && !changed) break;
   }
   return rounds;
 }

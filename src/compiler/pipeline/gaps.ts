@@ -1,4 +1,5 @@
 import { reconcileLife } from "./life.js";
+import { inspectCanonicalReplay, openingActionChecks, withFrozenTimeline } from "../cut-admission.js";
 import crypto from "node:crypto";
 import type { ByteRange, WorldCompletenessReport } from "../world-completeness.js";
 import { artifactTools } from "./artifacts.js";
@@ -149,6 +150,44 @@ function omitKey(home: { key: string; range: ByteRange; segmentId?: string }): {
 
 const scopeIdFor = (sourceId: string, key: string) => `gaps-${sourceId}-${crypto.createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
 
+/** Diagnostic checks never grant admission. Their targets are re-probed on the updated view. */
+export async function executionGaps(view: PipelineView, limit: number, only?: string, baseline?: StageContext["replayBaseline"]): Promise<GapItem[]> {
+  const range = { startByte: 0, endByte: limit }, items: GapItem[] = [];
+  if (!view.bundle.canonical.initialWorld.evidence.length || !view.bundle.canonical.events.length) {
+    return only ? [{ key: only, range, layer: "world", describe: "Restore the opening evidence and event history before verifying execution." }] : [];
+  }
+  const bundle = withFrozenTimeline(view.bundle);
+  if (!only || only.startsWith("replay@")) {
+    const replay = inspectCanonicalReplay(bundle);
+    const unchanged = baseline && baseline.failedEventId === replay.failedEventId
+      && baseline.failure === replay.failure && baseline.limitIndex === replay.limitIndex;
+    if (replay.failure && (only || replay.failure.includes("SEMANTIC_EFFECT_") || !unchanged)) {
+      const event = bundle.canonical.events.find(e => e.id === replay.failedEventId);
+      const segmentId = bundle.canonical.sceneOccurrences.find(scene => scene.eventIds.includes(event?.id ?? ""))?.discourseSegmentIds[0];
+      const effects = bundle.canonical.semanticEffects?.filter(effect => effect.canonicalEventId === event?.id).map(effect => effect.id);
+      items.push({ key: "replay@" + (event?.id ?? "opening"), layer: "world", range, segmentId,
+        describe: `Replay stopped at ${event?.id ?? "opening"}: ${replay.failure.slice(0, 500)}. Preserve every effect (${effects?.join(", ")}), its evidence, operands, participants and time. Bind only an independently supported action schema and event-execution. Never delete a record or assert an unsupported outcome.` });
+    }
+  }
+  if (!only || only.startsWith("entry@")) {
+    try {
+      const results = await openingActionChecks(bundle, only === "entry@context" ? undefined : only?.slice("entry@".length));
+      for (const [actor, errors] of results) {
+        // A reviewed absence can end the search, never create a witness or qualify a cut.
+        if (view.dispositions.some(d => d.measureId === "entry.opening" && d.subject === "actor:" + actor)) continue;
+        if (errors.length) items.push({ key: "entry@" + actor, layer: "world", range, opening: true,
+          describe: `Opening player ${actor}. ${errors.map(error => error.slice(0, 1300)).join(" ")} Repair the failed witnesses with source-backed present-tense goals, effects and preconditions. The driver must exclude this player and future canon. Player intent must use this actor's visible facts. A norm, wait, inactive template or no-op is insufficient. If the text supports no action, record entry.opening actor:${actor} not-stated with the missing evidence. This ends review only and cannot admit a role.` });
+      }
+      if (only && only !== "entry@context" && !results.size) items.push({ key: only, layer: "world", range,
+        describe: "The original entry actor or life evidence was removed. Restore the grounded opening." });
+    } catch (error) {
+      items.push({ key: "entry@context", layer: "world", range, opening: true,
+        describe: "Opening snapshot is invalid. Preserve the source and repair the dependency. " + String(error).slice(0, 500) });
+    }
+  }
+  return items;
+}
+
 async function currentItems(ctx: StageContext, view: PipelineView): Promise<GapItem[]> {
   const windows = (await observationWindows(ctx, view)).map((scope) => scope.range);
   const items = gapItems(view, measureView(view, { startByte: 0, endByte: ctx.limit }, GAP_REPORT_OPTIONS), ctx.limit, windows);
@@ -230,7 +269,9 @@ function eventContext(view: PipelineView, scope: ScopePlan, limit: number): stri
 export const gapsStage: StageDefinition = {
   stage: "gaps",
   async plan(ctx, view) {
-    const plan = planGapScopes(ctx.sourceId, await currentItems(ctx, view), view.receipts);
+    const items = await executionGaps(view, ctx.limit, undefined, ctx.replayBaseline);
+    items.push(...await currentItems(ctx, view));
+    const plan = planGapScopes(ctx.sourceId, items, view.receipts);
     const planned = new Set(plan.map(scope => scope.id));
     // A released review can already be answered by neighbouring work. Run its
     // gate once so the receipt cannot remain "running" forever. Never release holds here.
@@ -270,6 +311,12 @@ export const gapsStage: StageDefinition = {
   },
   async commit(ctx) { return convergeCanonical(ctx); },
   async gate(ctx, view, scope) {
+    const execution = scope.items.find(key => key.startsWith("entry@") || key.startsWith("replay@"));
+    if (execution) {
+      const issues = await executionGaps(view, ctx.limit, execution);
+      return gateOf([{ id: "gaps.execution", passed: !issues.length,
+        detail: issues.map(item => item.describe).join("\n").slice(0, 2000) || "execution verified" }]);
+    }
     const open = new Set((await currentItems(ctx, view)).map(item => item.key));
     const targets = targetKeys(scope.items);
     const remaining = targets.filter(key => open.has(key));

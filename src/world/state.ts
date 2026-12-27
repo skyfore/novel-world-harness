@@ -147,6 +147,14 @@ export const DEFAULT_STATE_FIELDS: StateFieldSpec[] = [
   { key: "character.relationships", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
   { key: "character.obligations", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
   { key: "character.inventory", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "character.resourceNeeds", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "character.resourceRequests", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "character.trustLostIn", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "character.withdrawnSupport", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "character.returnsDue", appliesTo: ["character"], valueType: "entity-ref-set", cardinality: "many", visibility: "self" },
+  { key: "artifact.deviceLimit", appliesTo: ["artifact"], valueType: "number", cardinality: "one", visibility: "public", minimum: 0 },
+  { key: "artifact.poweredDevices", appliesTo: ["artifact"], valueType: "entity-ref-set", cardinality: "many", visibility: "owner" },
+  { key: "artifact.operatingState", appliesTo: ["artifact"], valueType: "string", cardinality: "one", visibility: "owner", allowedValues: ["started", "stopped"] },
   { key: "artifact.location", appliesTo: ["artifact"], valueType: "entity-ref", cardinality: "one", visibility: "owner" },
   { key: "artifact.owner", appliesTo: ["artifact"], valueType: "entity-ref", cardinality: "one", visibility: "public", exclusive: true },
   { key: "artifact.custodian", appliesTo: ["artifact"], valueType: "entity-ref", cardinality: "one", visibility: "owner", exclusive: true },
@@ -343,6 +351,7 @@ export function applyStateDelta(
   const values: WorldState["values"] = {};
   for (const [entityId, fields] of Object.entries(input.values)) values[entityId] = cloneFields(fields);
   const activeRules = new Set(input.activeRuleIds);
+  const supplies = new Set<string>();
 
   for (const operation of delta.operations) {
     registry.validateOperation(operation, entities);
@@ -356,6 +365,7 @@ export function applyStateDelta(
       activeRules.delete(operation.ruleId);
       continue;
     }
+    if (operation.field === "artifact.deviceLimit" || operation.field === "artifact.poweredDevices") supplies.add(operation.entityId);
     const current = (values[operation.entityId] ??= {});
     switch (operation.op) {
       case "set":
@@ -391,6 +401,14 @@ export function applyStateDelta(
     }
   }
 
+  // Validate atomic switchovers on the final state, independent of operation order.
+  for (const id of supplies) {
+    const limit = values[id]?.["artifact.deviceLimit"], devices = values[id]?.["artifact.poweredDevices"];
+    if (typeof limit === "number" && !Number.isInteger(limit)) throw new Error("Invalid device limit for " + id);
+    if (!Array.isArray(devices)) continue;
+    if (devices.some(device => device === id || entities.get(device)?.kind !== "artifact")) throw new Error("Invalid powered device for " + id);
+    if (typeof limit === "number" && devices.length > limit) throw new Error("Concurrent device limit exceeded for " + id);
+  }
   return { ...input, values, activeRuleIds: [...activeRules].sort() };
 }
 

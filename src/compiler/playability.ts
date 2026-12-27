@@ -104,6 +104,29 @@ export type EntryProbeInput = {
   name: string;
 };
 
+async function createEntryHead(input: EntryProbeInput) {
+  const { engine, branchId, seed, bundle, actorId, subjectSnapshotHash } = input;
+  if (!seed.projectionSeed) throw new Error("Entry requires a complete projectionSeed with explicit semantics, processes, norms and active rules, including empty channels");
+  return engine.createBranch(branchId, input.name, seed.delta, seed.knowledge, bundle.source.id, subjectSnapshotHash, seed.evidence,
+    { ...(seed.storyTime ? { storyTime: seed.storyTime } : {}), elapsedDays: seed.projectionSeed.elapsedDays }, {
+      entryActorId: actorId, projectionSeed: seed.projectionSeed, realizesCanonicalEventIds: seed.realizesCanonicalEventIds,
+      ...(seed.participantPresence ? { participantPresence: seed.participantPresence } : {}), ...(seed.actorObservations ? { actorObservations: seed.actorObservations } : {}),
+    });
+}
+
+/** Planning diagnostics only. Driver uses its own forks. Intent starts at the same untouched head even if the driver failed. */
+export async function inspectEntryActions(input: EntryProbeInput) {
+  const { engine, scratch, branchId, actorId, subjectSnapshotHash, seed, bundle } = input;
+  const head = await createEntryHead(input);
+  const scope = { head, branchId, actorId, subjectSnapshotHash, sourceId: bundle.source.id, entryCutHash: seed.cut.hash };
+  const errors: string[] = [];
+  for (const probe of [probeEntryDriver, probeEntryAction]) {
+    try { await probe(engine, scratch, scope); }
+    catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
+  }
+  return errors;
+}
+
 /**
  * The seven deterministic entry probes (genesis, decision, driver, intent,
  * wait, resume, fork) for one entry seed on the production engine. Reused by
@@ -113,12 +136,7 @@ export async function probeEntry(input: EntryProbeInput): Promise<EntryProbeResu
   const { engine, runtime, context, scratch, bundle, subjectSnapshotHash, actorId, seed, branchId } = input;
   const result: EntryProbeResult = { status: "blocked", entryCutHash: seed.cut.hash, probes: [], issues: [] };
   try {
-    if (!seed.projectionSeed) throw new Error("Entry requires a complete projectionSeed with explicit semantics, processes, norms and active rules, including empty channels");
-    const head = await engine.createBranch(branchId, input.name, seed.delta, seed.knowledge, bundle.source.id, subjectSnapshotHash, seed.evidence,
-      { ...(seed.storyTime ? { storyTime: seed.storyTime } : {}), elapsedDays: seed.projectionSeed.elapsedDays }, {
-        entryActorId: actorId, projectionSeed: seed.projectionSeed, realizesCanonicalEventIds: seed.realizesCanonicalEventIds,
-        ...(seed.participantPresence ? { participantPresence: seed.participantPresence } : {}), ...(seed.actorObservations ? { actorObservations: seed.actorObservations } : {}),
-      });
+    const head = await createEntryHead(input);
     result.probes.push({ kind: "genesis", passed: true });
     const view = await buildActorScopedActionContext(engine, actorId, head, undefined, bundle.source.id);
     if (view.selfState["character.alive"] !== true) throw new Error("Entry actor life status must be explicitly alive at the chosen historical cut");

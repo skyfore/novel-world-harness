@@ -1,9 +1,10 @@
 import type { ProcessTemplate } from "./process-ontology.js";
 import { z } from "zod";
 import { contentHash } from "./canonical.js";
-import { evidenceRefSchema, idSchema, stateValueSchema, storyTimeSchema, type CanonicalEvent, type Entity, type EventParticipation, type EvidenceAssertion, type ValidationIssue } from "./model.js";
+import { evidenceRefSchema, idSchema, stateValueSchema, storyTimeSchema, type CanonicalEvent, type EventParticipation, type EvidenceAssertion, type ValidationIssue } from "./model.js";
 import { validateEventExecutions, type EventExecution } from "./event-execution.js";
 import type { ActionSchema } from "./action-ontology.js";
+import { directedStateChange, type StateMeaningCatalog } from "./semantic-state.js";
 
 export const SEMANTIC_EFFECT_VERSION = "semantic-effect-v1" as const;
 const common = {
@@ -14,7 +15,7 @@ const common = {
 const unmapped = z.object({ status: z.literal("unmapped"), reason: z.enum(["unsupported-mechanism", "unknown-duration", "missing-execution"]) }).strict();
 export const semanticEffectSchema = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("state-change"), args: z.object({ field: z.string().trim().min(1), value: stateValueSchema }).strict(),
-    lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("mapped"), executionId: idSchema }).strict()]) }).strict(),
+    lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("mapped"), executionId: idSchema, projection: z.literal("directed-member").optional() }).strict()]) }).strict(),
   z.object({ ...common, kind: z.literal("temporary-incapacity"), args: z.object({ capacity: z.enum(["action", "speech", "perception"]),
     duration: z.discriminatedUnion("kind", [z.object({ kind: z.literal("unknown") }).strict(), z.object({ kind: z.literal("days"), days: z.number().finite().positive() }).strict()]) }).strict(), lowering: z.discriminatedUnion("status", [unmapped, z.object({ status: z.literal("mapped"), processTemplateId: idSchema }).strict()]) }).strict(),
 ]);
@@ -48,9 +49,9 @@ export function effectOccurrenceIssues(event: CanonicalEvent, effects: Iterable<
 }
 
 /** Meaning is source data. Only an independently validated execution can lower it. */
-export function validateSemanticEffect(effect: SemanticEffect, catalog: {
+export function validateSemanticEffect(effect: SemanticEffect, catalog: StateMeaningCatalog & {
   processTemplates?: ReadonlyMap<string, ProcessTemplate>;
-  entities: ReadonlyMap<string, Entity>; events: ReadonlyMap<string, CanonicalEvent>; eventExecutions?: ReadonlyMap<string, EventExecution>; actionSchemas?: ReadonlyMap<string, ActionSchema>; eventParticipations?: ReadonlyMap<string, EventParticipation>;
+  events: ReadonlyMap<string, CanonicalEvent>; eventExecutions?: ReadonlyMap<string, EventExecution>; actionSchemas?: ReadonlyMap<string, ActionSchema>; eventParticipations?: ReadonlyMap<string, EventParticipation>;
 }): ValidationIssue[] {
   const issues: ValidationIssue[] = [], event = catalog.events.get(effect.canonicalEventId);
   const fail = (code: string, message: string, path: string) => issues.push({ code, message, path });
@@ -68,7 +69,12 @@ export function validateSemanticEffect(effect: SemanticEffect, catalog: {
     const execution = catalog.eventExecutions?.get(effect.lowering.executionId);
     if (!execution?.action || execution.canonicalEventId !== effect.canonicalEventId) fail("SEMANTIC_EFFECT_EXECUTION_MISSING", "Mapped effect requires an action execution of the same occurrence", "lowering.executionId");
     if (execution) issues.push(...validateEventExecutions([execution], { entities: catalog.entities, events: catalog.events, actionSchemas: catalog.actionSchemas ?? new Map(), processTemplates: catalog.processTemplates, participations: [...(catalog.eventParticipations?.values() ?? [])] }));
-    if (effect.kind === "state-change" && !event?.observedOutcome.operations.some(op => op.op === "set" && op.entityId === effect.subjectEntityId && op.field === effect.args.field && contentHash(op.value) === contentHash(effect.args.value))) fail("SEMANTIC_EFFECT_LOWERING_MISMATCH", "Mapped effect must match an exact set operation in the validated occurrence", "args");
+    const expected = effect.lowering.projection === "directed-member"
+      ? event && directedStateChange(effect, event, catalog)
+      : { op: "set", entityId: effect.subjectEntityId, field: effect.args.field, value: effect.args.value };
+    if (!expected || !event?.observedOutcome.operations.some(op => contentHash(op) === contentHash(expected))) {
+      fail("SEMANTIC_EFFECT_LOWERING_MISMATCH", "Mapped effect must match the exact supported operation in the validated occurrence", "args");
+    }
   }
   return issues;
 }

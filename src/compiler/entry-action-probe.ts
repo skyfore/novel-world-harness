@@ -6,7 +6,7 @@ import { contentHash } from "../world/canonical.js";
 import { ENTRY_ACTION_WITNESS_VERSION, ENTRY_CONTRACT_VERSION } from "../world/entry-contract.js";
 import type { CharacterGoal } from "../world/actors.js";
 import type { ActionSchema } from "../world/action-ontology.js";
-import type { WorldEngine } from "../world/engine.js";
+import { WorldEngine } from "../world/engine.js";
 import { KnowledgeProjector, isActionableKnowledge } from "../world/knowledge.js";
 import { mechanismIsDisclosed } from "../world/mechanism-visibility.js";
 import { committedEventSchema, stateDeltaSchema, knowledgeDeltaSchema, branchSemanticDeltaSchema, processDeltaSchema, normDeltaSchema, worldCommitSchema, type EventProposal } from "../world/model.js";
@@ -18,7 +18,7 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const effectsSchema = z.object({ stateDelta: stateDeltaSchema.optional(), knowledgeDelta: knowledgeDeltaSchema.optional(),
   semanticDelta: branchSemanticDeltaSchema.optional(), processDelta: processDeltaSchema.optional(), normDelta: normDeltaSchema.optional() }).strict();
 export const entryActionWitnessSchema = z.object({
-  version: z.union([z.literal(1), z.literal(ENTRY_ACTION_WITNESS_VERSION)]), contractVersion: z.string(), sourceId: z.string(), subjectSnapshotHash: hash, entryCutHash: hash, actorId: z.string(),
+  version: z.union([z.literal(1), z.literal(2), z.literal(ENTRY_ACTION_WITNESS_VERSION)]), contractVersion: z.string(), sourceId: z.string(), subjectSnapshotHash: hash, entryCutHash: hash, actorId: z.string(),
   entryHead: hash, resultingHead: hash, commit: worldCommitSchema, eventHash: hash, event: committedEventSchema, effects: effectsSchema,
   origin: z.object({ kind: z.enum(["compiled-goal", "self-schema"]), id: z.string(), revisionHash: hash }).strict(),
 }).strict();
@@ -38,7 +38,7 @@ export function entryActionWitnessIssues(witness: EntryActionWitness | undefined
   if (witness.entryHead === witness.resultingHead || witness.commit.parentCommitId !== witness.entryHead
     || contentHash(witness.commit) !== witness.resultingHead || contentHash(witness.event) !== witness.eventHash
     || contentHash(witness.commit.eventHashes) !== contentHash([witness.eventHash])) issues.push("ENTRY_ACTION_COMMIT_MISMATCH");
-  if (witness.event.actorId !== scope.actorId || !witness.event.action
+  if (witness.event.proposalSource !== "player" || witness.event.actorId !== scope.actorId || !witness.event.action
     || witness.event.realizesCanonicalEventIds?.length || witness.event.canonicalAdaptation) issues.push("ENTRY_ACTION_NOT_BRANCH_ACTION");
   if (!materialAction(witness.event.progressCertificate)) issues.push("ENTRY_ACTION_NO_MATERIAL_EFFECT");
   if (witness.event.evidence.some(ref => ref.span.sourceId !== scope.sourceId)) issues.push("ENTRY_ACTION_SOURCE_MISMATCH");
@@ -73,28 +73,34 @@ export function entryActionDependencyIssues(witness: EntryActionWitness, catalog
  * intention, location, numeric state, future occurrence or automatic module. */
 export async function probeEntryAction(engine: WorldEngine, scratch: string, input: EntryActionScope & { branchId: string; head: string }): Promise<EntryActionWitness> {
   const context = await engine.contextForCommit(input.head), state = await engine.projector.project(input.head);
+  // Enumerate the player's own goals without the NPC scheduler's control
+  // exclusion. All scope checks, final previews and commits use player control.
+  const goalEngine = engine.controlledActorId === input.actorId ? new WorldEngine(engine.workspaceRoot, context) : engine;
+  const playerEngine = engine.controlledActorId === input.actorId ? engine
+    : new WorldEngine(engine.workspaceRoot, context, undefined, input.actorId);
   const candidates: { proposal: EventProposal; origin: EntryActionWitness["origin"] }[] = [];
   const rejected: string[] = [];
-  const scoped = await buildActorScopedActionContext(engine, input.actorId, input.head, undefined, input.sourceId);
+  const scoped = await buildActorScopedActionContext(playerEngine, input.actorId, input.head, undefined, input.sourceId);
   const withinPlayerScope = async (proposal: EventProposal) => {
     const { title, participants, preconditions, proposedDelta, proposedKnowledge, timeAdvance } = proposal;
     const candidate = playerActionCandidateSchema.safeParse({ title, participants, preconditions, proposedDelta, proposedKnowledge,
       action: normalizeActorProposal(proposal).action, ...copyActorOutcome(proposal),
       ...(timeAdvance ? { intent: { kind: "act", summary: title, requestedTimeAdvance: timeAdvance } } : {}) });
     if (!candidate.success) { rejected.push(`${proposal.proposalId}: invalid player action`); return false; }
-    const issues = await validateCompiledPlayerAction(engine, candidate.data, scoped, input.head, input.sourceId, proposal.spokenUtterances);
+    const issues = await validateCompiledPlayerAction(playerEngine, candidate.data, scoped, input.head, input.sourceId, proposal.spokenUtterances);
     if (issues.length) rejected.push(`${proposal.proposalId}: ${issues.map(issue => issue.code).join(",")}`);
     return issues.length === 0;
   };
   let incomplete = false;
   const exclude = new Set([...context.entities.keys()].filter(id => id !== input.actorId));
   try {
-    const source = deterministicActorProposalSource(engine, new ActorModelStore(scratch), { excludedActorIds: exclude,
+    const source = deterministicActorProposalSource(goalEngine, new ActorModelStore(scratch), { excludedActorIds: exclude,
+      onFiltered(actor, goal, reason) { if (rejected.length < 16) rejected.push(actor + "/" + goal + " " + reason); },
       acceptCandidate: async (candidate, preview) => Boolean(preview.progressCertificate && materialAction(preview.progressCertificate))
         && await withinPlayerScope(candidate.proposal) });
     for (const candidate of await source({ branchId: input.branchId, commitId: input.head, maxActors: 1 })) {
       const goal = context.actorGoals?.find(goal => goal.id === candidate.goalId && goal.actorId === input.actorId);
-      if (goal) candidates.push({ proposal: normalizeActorProposal(candidate.proposal), origin: { kind: "compiled-goal", id: goal.id, revisionHash: contentHash(goal) } });
+      if (goal) candidates.push({ proposal: { ...normalizeActorProposal(candidate.proposal), source: "player" }, origin: { kind: "compiled-goal", id: goal.id, revisionHash: contentHash(goal) } });
     }
   } catch (error) {
     if (!(error instanceof ActorAlternativeBudgetError)) throw error;
@@ -125,12 +131,12 @@ export async function probeEntryAction(engine: WorldEngine, scratch: string, inp
       }
     }
     if (origin.kind === "self-schema" && !await withinPlayerScope(proposal)) continue;
-    const preview = await engine.previewProposal(proposal);
+    const preview = await playerEngine.previewProposal(proposal);
     if (!preview.report.accepted || !preview.progressCertificate || !materialAction(preview.progressCertificate)) {
       rejected.push(`${origin.id}: ${preview.report.errors.map(issue => issue.code).join(",") || "no material effect"}`);
       continue;
     }
-    const result = await engine.commitProposal(proposal);
+    const result = await playerEngine.commitProposal(proposal);
     if (!result.report.accepted || !result.eventHash) throw new Error("ENTRY_ACTION_COMMIT_FAILED: Preserve the isolated branch and stop; do not retry a changed head.");
     const event = await engine.objects.getEvent(result.eventHash), effects: z.infer<typeof effectsSchema> = {};
     if (event.effects.stateDeltaHash) effects.stateDelta = await engine.objects.getDelta(event.effects.stateDeltaHash);

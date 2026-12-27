@@ -1,6 +1,6 @@
 import { entryAgencyIssues, remoteEntryOccurrenceIssues } from "./entry-agency.js";
 import { replayEntryKnowledge } from "./entry-knowledge.js";
-import { validateSemanticEffect } from "./semantic-effect.js";
+import { effectsByEvent, validateSemanticEffect } from "./semantic-effect.js";
 import { capacityUseIssues, incapacityOnsets, incapacityRecoveries, validateIncapacityChanges } from "./process-capacity.js";
 import { materializeProcessProposal } from "./process-ontology.js";
 import { contentHash } from "./canonical.js";
@@ -90,12 +90,15 @@ export function executeSceneEvent(bundle: PreparedNovelBundle, target: Canonical
   // Every alias of a replayed occurrence is still future until that occurrence executes.
   const pendingIds = new Set(cut.replayEventIds.flatMap((id) => [...(aliases.get(id) ?? [id])]));
   const realized = new Set(cut.completedEventIds.filter((id) => !pendingIds.has(id)));
+  const effects = effectsByEvent(context.semanticEffects?.values() ?? []);
+  const meaningCatalog = {
+    goals: new Map((c.goals ?? []).map(item => [item.id, item])), normTemplates: context.normTemplates,
+    entities: context.entities, events: new Map(c.events.map(item => [item.id, item])), processTemplates: context.processTemplates,
+    actionSchemas: context.actionSchemas, eventExecutions: new Map((c.eventExecutions ?? []).map(item => [item.id, item])),
+    eventParticipations: new Map(c.eventParticipations.map(item => [item.id, item])),
+  };
   const execute = (occurrence: CanonicalEvent, before: WorldState) => {
-    const meaningIssues = [...(context.semanticEffects?.values() ?? [])].filter(effect => effect.canonicalEventId === occurrence.id).flatMap(effect => validateSemanticEffect(effect, {
-      entities: context.entities, events: new Map(c.events.map(item => [item.id, item])), processTemplates: context.processTemplates,
-      actionSchemas: context.actionSchemas, eventExecutions: new Map((c.eventExecutions ?? []).map(item => [item.id, item])),
-      eventParticipations: new Map(c.eventParticipations.map(item => [item.id, item])),
-    }));
+    const meaningIssues = (effects.get(occurrence.id) ?? []).flatMap(effect => validateSemanticEffect(effect, meaningCatalog));
     if (meaningIssues.length) throw new Error(meaningIssues.map(issue => `${issue.code}: ${issue.message}`).join("; "));
     const schema = occurrence.action?.lane === "schema-bound" ? context.actionSchemas?.get(occurrence.action.schemaId) : undefined;
     const initiator = occurrence.action?.lane === "schema-bound" ? occurrence.action.roleBindings.find((role) => role.roleId === schema?.initiatorRoleId)?.entityIds[0]

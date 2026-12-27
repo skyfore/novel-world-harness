@@ -15,6 +15,9 @@ describe("pipeline end to end", () => {
     const agent = bellTowerAgent();
     const result = await runPipeline({ root: workspace.root, source: workspace.source, agent, generatedBy: { provider: "test", model: "scripted" } });
     expect(result.stages.flatMap((stage) => stage.held)).toEqual([]);
+    const opening = agent.runs.find(run => run.stage === "gaps" && run.prompt.includes("Opening player char-lin-qi."));
+    expect(opening?.prompt).toContain("ENTRY_DRIVER_UNPROVEN");
+    expect(opening?.prompt).toContain("ENTRY_ACTION_UNPROVEN");
     expect(result.closure.issues).toEqual(["no cut admits an entry at enterable or above"]);
     expect(result.closure.contentReady).toBe(true);
     expect(result.closure.admission).toMatchObject({ enterable: 0, replayOnly: 2 });

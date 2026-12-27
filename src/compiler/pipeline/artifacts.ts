@@ -14,7 +14,7 @@ import { loadPipelineView } from "./view.js";
 /** Canonical kinds a pipeline scope may propose directly; the service and convergence validate each payload. */
 export const PIPELINE_ARTIFACT_KINDS = [
   "entity", "proposition", "attribution", "claim", "event-relation", "spatial-relation", "semantic-effect", "perception-observation", "acquisition", "utterance-expression",
-  "action-schema", "action-constraint", "norm-template", "process-template", "world-rule", "character-goal", "character-model", "possibility", "event-frame",
+  "action-schema", "event-execution", "action-constraint", "norm-template", "process-template", "world-rule", "character-goal", "character-model", "possibility", "event-frame",
 ] as const satisfies readonly CompilerProposalKind[];
 
 const citation = z.union([spanSelectorSchema, extentSelectorSchema]);
@@ -83,6 +83,7 @@ export const DISPOSABLE: Record<string, readonly PipelineDisposition["verdict"][
   "characters.speaking-with-disposition": ["not-stated"],
   "characters.speaking-with-goal": ["not-stated"],
   "agency.effectful-goals": ["not-stated"],
+  "entry.opening": ["not-stated"],
   "characters.roster-modelled": ["not-stated"],
   // Reviewed exceptions for ratio measures: they close a gap-loop item, and the target's slack absorbs them.
   "observation.speech-attributed": ["unknown"],
@@ -94,6 +95,7 @@ export const DISPOSABLE: Record<string, readonly PipelineDisposition["verdict"][
 
 /** The subject kinds each disposable measure speaks about. */
 const SUBJECT_KINDS: Record<string, readonly string[]> = {
+  "entry.opening": ["actor"],
   "events.effectful": ["event"], "relations.roster-pairs": ["pair"], "causality.conditioned-key-events": ["event"], "lore.terms-grounded": ["term"],
   "space.locations-on-graph": ["location"], "characters.speaking-modelled": ["actor"], "characters.speaking-with-disposition": ["actor"], "characters.speaking-with-goal": ["actor"],
   "agency.effectful-goals": ["actor"], "characters.roster-modelled": ["actor", "missing"], "observation.speech-attributed": ["speech"], "events.typed-agent": ["event"],
@@ -164,6 +166,9 @@ export function artifactTools(ctx: StageContext, scope: ScopePlan, range = scope
         const records: PipelineDisposition[] = [];
         const view = await loadPipelineView(ctx.root, ctx.sourceId);
         const result = await applyEach(input.items, async (item) => {
+          if (item.measure === "entry.opening" && !scope.items.includes("entry@" + item.subject.slice("actor:".length))) {
+            throw new Error("Opening review must refer to the specific player whose entry probe failed.");
+          }
           const allowed = DISPOSABLE[item.measure];
           if (!allowed?.includes(item.verdict)) throw new Error(`${item.measure} does not accept "${item.verdict}"; allowed: ${allowed?.join(", ") ?? "none"}.`);
           checkSubject(view, item.measure, item.subject);

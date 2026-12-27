@@ -958,7 +958,13 @@ export async function auditCompiler(
   expressionValidation.push(...entities.flatMap(entity => validateAgencyProfile(entity, { processTemplates: new Map(processTemplates.map(item => [item.id, item])), actionSchemas: actionSchemaCatalog })));
   const perceptionValidation = (await Promise.all(perceptionObservations.map(async observation => [...validatePerceptionObservation(observation, { entities: entityCatalog, events: eventCatalog }), ...await validatePerceptionObservationTrace(workspaceRoot, observation)]))).flat();
   const acquisitionValidation = acquisitions.flatMap(value => validateAcquisition(value, { processTemplates: new Map(processTemplates.map(item => [item.id, item])), entities: entityCatalog, events: eventCatalog, claims: new Map(claims.map(item => [item.id, item])), propositions: new Map(propositions.map(item => [item.id, item])), attributions: new Map(attributions.map(item => [item.id, item])), utteranceExpressions: new Map(utteranceExpressions.map(item => [item.id, item])), perceptionObservations: new Map(perceptionObservations.map(item => [item.id, item])), acquisitions: new Map(acquisitions.map(item => [item.id, item])) }));
-  const executableSemanticValidation = [...acquisitionValidation, ...perceptionValidation, ...expressionValidation, ...sceneValidation, ...frameValidation, ...actionValidation, ...semanticEffects.flatMap(effect => validateSemanticEffect(effect, { entities: entityCatalog, events: eventCatalog, actionSchemas: actionSchemaCatalog, processTemplates: new Map(processTemplates.map(item => [item.id, item])), eventParticipations: new Map(eventParticipations.map(item => [item.id, item])), eventExecutions: new Map(eventExecutions.map(item => [item.id, item])) }))];
+  const meaningCatalog = {
+    goals: new Map(goals.map(item => [item.id, item])), normTemplates: new Map(normTemplates.map(item => [item.id, item])),
+    entities: entityCatalog, events: eventCatalog, actionSchemas: actionSchemaCatalog, processTemplates: new Map(processTemplates.map(item => [item.id, item])),
+    eventParticipations: new Map(eventParticipations.map(item => [item.id, item])), eventExecutions: new Map(eventExecutions.map(item => [item.id, item])),
+  };
+  const executableSemanticValidation = [...acquisitionValidation, ...perceptionValidation, ...expressionValidation, ...sceneValidation, ...frameValidation, ...actionValidation,
+    ...semanticEffects.flatMap(effect => validateSemanticEffect(effect, meaningCatalog))];
   const executablePolicyValidation = [
     ...validateActionConstraintCatalog(actionConstraints, {
       entities: entityCatalog,

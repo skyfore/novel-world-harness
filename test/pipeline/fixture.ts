@@ -222,6 +222,10 @@ export function bellTowerAgent(gateDeadline = false) {
       await call("finish_scope", {});
     },
     gaps: async (input, call) => {
+      if (!gateDeadline && input.prompt.includes("Opening player char-lin-qi.")) {
+        await must(call, "record_dispositions", { items: [{ measure: "entry.opening", subject: "actor:char-lin-qi", verdict: "not-stated",
+          rationale: "The text announces a bell. It gives no independent effect of that bell or present executable action." }] });
+      }
       // A name the scenes stage added joined the lexicon: annotate its other occurrences.
       if (/Target: observation: Name occurrences/u.test(input.prompt)) {
         const open = (await must(call, "list_open_candidates", {})) as { candidates: Array<{ id: string; kind: string }> };

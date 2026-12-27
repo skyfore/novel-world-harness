@@ -16,7 +16,7 @@ import { assertPreparedReadiness, preparedSubjectHash, validateFrozenAccounting 
 import { buildPreparedClosure } from "./closure.js";
 import { AdmissionDependencies } from "./admission-dependencies.js";
 import { issueAttributionCatalog, partitionIssueAttribution } from "./issue-attribution.js";
-import { probeEntry } from "./playability.js";
+import { inspectEntryActions, probeEntry } from "./playability.js";
 import type { PreparedNovelBundle } from "./prepared-cache.js";
 import { assessSemanticSupport } from "./semantic-support.js";
 
@@ -65,17 +65,12 @@ export function accountingBlockers(timeline: Pick<CanonTimeline, "entries">, uni
   return [{ from, issue: { code: "CUT_SOURCE_UNACCOUNTED", message: `Source before this cut is not accounted for (${code}: ${message})`, ...(path ? { path } : {}) } }];
 }
 
-export async function buildAdmissionManifest(input: PreparedNovelBundle, options: AdmissionOptions = {}): Promise<AdmissionManifest> {
+/** One forward replay shared by repair planning and final admission. */
+export function inspectCanonicalReplay(input: PreparedNovelBundle): AdmissionManifest["replay"] {
   const bundle = withFrozenTimeline(input);
-  const timeline = bundle.canonical.timeline!;
-  const index = timelineIndex(timeline);
-  const size = timeline.entries.length;
+  const timeline = bundle.canonical.timeline!, size = timeline.entries.length;
   const baseline = openingTimelineIndex(timeline, bundle.canonical.initialWorld);
-  const subjectHash = preparedSubjectHash(bundle);
-  const catalog = issueAttributionCatalog(bundle);
-  const blockers: PositionBlocker[] = [];
-
-  // 1. One forward replay from the opening through every event.
+  const index = timelineIndex(timeline);
   const replay: AdmissionManifest["replay"] = { limitIndex: size };
   const last = timeline.entries.at(-1);
   if (last) {
@@ -89,8 +84,26 @@ export async function buildAdmissionManifest(input: PreparedNovelBundle, options
         replay.failedEventId = error.eventId;
       } else replay.limitIndex = -1;
       replay.failure = message;
-      blockers.push({ from: replay.limitIndex + 1, issue: { code: "CUT_PREFIX_REPLAY_FAILED", message: replay.failedEventId ? `Canonical event ${replay.failedEventId} fails engine validation on replay: ${message}` : `The opening cannot be replayed: ${message}`, ...(replay.failedEventId ? { path: `event/${replay.failedEventId}` } : {}) } });
     }
+  }
+  return replay;
+}
+
+export async function buildAdmissionManifest(input: PreparedNovelBundle, options: AdmissionOptions = {}): Promise<AdmissionManifest> {
+  const bundle = withFrozenTimeline(input);
+  const timeline = bundle.canonical.timeline!;
+  const index = timelineIndex(timeline);
+  const size = timeline.entries.length;
+  const baseline = openingTimelineIndex(timeline, bundle.canonical.initialWorld);
+  const subjectHash = preparedSubjectHash(bundle);
+  const catalog = issueAttributionCatalog(bundle);
+  const blockers: PositionBlocker[] = [];
+
+  const replay = inspectCanonicalReplay(bundle);
+  if (replay.failure) {
+    const message = replay.failedEventId ? `Canonical event ${replay.failedEventId} fails engine validation on replay: ${replay.failure}` : `The opening cannot be replayed: ${replay.failure}`;
+    blockers.push({ from: replay.limitIndex + 1, issue: { code: "CUT_PREFIX_REPLAY_FAILED", message,
+      ...(replay.failedEventId ? { path: "event/" + replay.failedEventId } : {}) } });
   }
 
   // 2. Source accounting before the cut's discourse position.
@@ -313,14 +326,42 @@ class ProbeWorld {
       throw error;
     }
   }
+  input(seed: CharacterEntrySeed, actorId: string, branchId: string) {
+    return { engine: this.engine, runtime: this.runtime, context: this.context, scratch: this.scratch, bundle: this.bundle,
+      subjectSnapshotHash: this.subjectHash, actorId, seed, branchId, name: branchId };
+  }
   probe(seed: CharacterEntrySeed, actorId: string, branchId: string) {
-    return probeEntry({ engine: this.engine, runtime: this.runtime, context: this.context, scratch: this.scratch, bundle: this.bundle,
-      subjectSnapshotHash: this.subjectHash, actorId, seed, branchId, name: branchId });
+    return probeEntry(this.input(seed, actorId, branchId));
   }
   async close(): Promise<void> {
     await fs.rm(workspaceStateDir(this.scratch), { recursive: true, force: true });
     await fs.rm(this.scratch, { recursive: true, force: true });
   }
+}
+
+/** No manifest is minted here. Only the final, ordered admission probes can admit a role. */
+export async function openingActionChecks(input: PreparedNovelBundle, onlyActor?: string) {
+  const bundle = withFrozenTimeline(input), { initialWorld, timeline } = bundle.canonical;
+  const errors = new Map<string, string[]>();
+  if (!timeline?.entries.length || !initialWorld.evidence.length) return errors;
+  const entry = timeline.entries[openingTimelineIndex(timeline, initialWorld)];
+  if (!entry) return errors;
+  const actors = deriveCharacterEntryOptions(bundle).filter(option => option.entry.kind === "opening"
+    && (!onlyActor || option.actorId === onlyActor)
+    && initialWorld.delta.operations.some(op => op.op === "set" && op.entityId === option.actorId && op.field === "character.alive" && op.value === true));
+  if (!actors.length) return errors;
+  const world = await ProbeWorld.open(bundle, preparedSubjectHash(bundle));
+  try {
+    for (const [i, { actorId }] of actors.entries()) {
+      try {
+        const seed = deriveSceneEntrySeed(bundle, cutIdFor(entry.eventId, timeline.hash), actorId);
+        errors.set(actorId, await inspectEntryActions(world.input(seed, actorId, "opening-" + i)));
+      } catch (error) {
+        errors.set(actorId, [error instanceof Error ? error.message : String(error)]);
+      }
+    }
+    return errors;
+  } finally { await world.close(); }
 }
 
 /**
